@@ -1,0 +1,137 @@
+// Reads Garmin .FIT workout files (or the .zip Garmin Connect wraps them in) on the device.
+// Nothing here uses the network.
+const Garmin = (() => {
+  const EPOCH = 631065600; // FIT times count seconds from 1989-12-31 UTC
+  // FIT base types: [size, reader, "no value" marker]
+  const BASE = {
+    0: [1, 'getUint8', 0xff], 1: [1, 'getInt8', 0x7f], 2: [1, 'getUint8', 0xff], 3: [2, 'getInt16', 0x7fff], 4: [2, 'getUint16', 0xffff],
+    5: [4, 'getInt32', 0x7fffffff], 6: [4, 'getUint32', 0xffffffff], 8: [4, 'getFloat32', NaN], 9: [8, 'getFloat64', NaN],
+    10: [1, 'getUint8', 0], 11: [2, 'getUint16', 0], 12: [4, 'getUint32', 0], 13: [1, 'getUint8', 0xff]
+  };
+
+  function messages(bytes, wanted) {
+    const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), out = [];
+    let pos = 0;
+    while (pos + 12 <= bytes.length) { // a file may hold several FIT files end to end
+      const head = v.getUint8(pos);
+      if (head < 12 || String.fromCharCode(...bytes.subarray(pos + 8, pos + 12)) !== '.FIT') { if (pos) break; throw Error('not fit'); }
+      const end = pos + head + v.getUint32(pos + 4, true), defs = {};
+      if (end > bytes.length) throw Error('cut short');
+      let p = pos + head;
+      while (p < end) {
+        const h = v.getUint8(p++), id = h & 0x80 ? (h >> 5) & 3 : h & 15;
+        if (!(h & 0x80) && h & 0x40) {
+          const le = v.getUint8(p + 1) === 0, num = v.getUint16(p + 2, le), n = v.getUint8(p + 4), fields = [];
+          p += 5;
+          for (let i = 0; i < n; i++, p += 3) fields.push([v.getUint8(p), v.getUint8(p + 1), v.getUint8(p + 2) & 31]);
+          let extra = 0;
+          if (h & 0x20) { const m = v.getUint8(p++); for (let i = 0; i < m; i++, p += 3) extra += v.getUint8(p + 1); }
+          defs[id] = { le, num, fields, extra };
+          continue;
+        }
+        const d = defs[id];
+        if (!d) throw Error('bad record');
+        const m = {}, keep = wanted.includes(d.num);
+        for (const [f, size, type] of d.fields) {
+          if (keep) {
+            if (type === 7) m[f] = new TextDecoder().decode(bytes.subarray(p, p + size)).split('\0')[0];
+            else if (BASE[type]) {
+              const [s, get, none] = BASE[type], a = [];
+              for (let i = 0; i + s <= size; i += s) { const x = v[get](p + i, d.le); a.push(x === none || Number.isNaN(x) ? null : x); }
+              m[f] = a.length > 1 ? a : a[0];
+            }
+          }
+          p += size;
+        }
+        p += d.extra;
+        if (keep) out.push({ num: d.num, m });
+      }
+      pos = end + 2;
+    }
+    return out;
+  }
+
+  // Watch exercise numbers that match an exercise already in Lift log: "category:variant"
+  const SAME = {};
+  for (const line of `Bench press b 0:1|Close-grip bench press b 0:4|Dumbbell bench press d 0:6|Incline bench press b 0:8|Incline dumbbell press d 0:9
+Seated calf raise m 1:6|Standing calf raise m 1:18|Barbell calf raise b 1:17|Dumbbell calf raise d 1:20
+Cable crunch m 6:1|Leg extension m 6:33|Leg extension m 6:34|Barbell curl b 7:3|Hammer curl d 7:16|Preacher curl b 7:19|Dumbbell curl d 7:36|Dumbbell curl d 7:37|EZ-bar curl b 7:38|Dumbbell curl d 7:46
+Deadlift b 8:0|Straight-leg deadlift b 8:1|Dumbbell deadlift d 8:2|Dumbbell Romanian deadlift d 8:4|Sumo deadlift b 8:15|Romanian deadlift b 8:23
+Cable crossover m 9:0|Chest fly d 9:2|Incline chest fly d 9:3|Hip thrust b 10:1|Barbell glute bridge b 10:0
+Front raise d 14:10|Rear delt fly d 14:3|Rear delt fly d 14:25|Lateral raise d 14:24|Lateral raise d 14:34|Leg curl m 15:0|Leg curl m 15:1|Good morning b 15:2|Good morning b 15:13
+Hanging knee raise w 16:0|Hanging leg raise w 16:1|Hanging leg raise w 16:2|Bulgarian split squat d 17:18|Barbell split squat b 17:7|Dumbbell lunge d 17:21|Lunge w 17:32|Walking lunge d 17:77|Walking lunge d 17:78|Barbell walking lunge b 17:76
+Power clean b 18:2|Hang power clean b 18:0|Clean and jerk b 18:5|Snatch b 18:9|Snatch b 18:28|Clean b 18:11|Plank w 19:43
+Lat pulldown m 21:13|Lat pulldown m 21:25|Close-grip lat pulldown m 21:5|Straight-arm pulldown m 21:20|Pull-up w 21:38|Wide-grip pull-up w 21:26|Chin-up w 21:39|Push-up w 22:77
+Dumbbell row d 23:2|Face pull m 23:5|Inverted row w 23:35|Seated cable row m 23:18|T-bar row b 23:28|Barbell row b 23:45|Barbell row b 23:46|Dumbbell row d 23:47|Dumbbell row d 23:13
+Push press b 24:3|Overhead press b 24:4|Overhead press b 24:14|Overhead press b 24:25|Seated overhead press b 24:16|Dumbbell shoulder press d 24:15|Dumbbell shoulder press d 24:17|Dumbbell shoulder press d 24:24
+Barbell shrug b 26:1|Dumbbell shrug d 26:5|Leg press m 28:0|Back squat b 28:2|Back squat b 28:6|Front squat b 28:8|Goblet squat d 28:37|Bodyweight squat w 28:61
+Bench dip w 30:0|Dip w 30:2|Dip w 30:40|Overhead triceps extension m 30:5|Skull crusher b 30:13|Dumbbell overhead extension d 30:15|Rope pushdown m 30:19|Triceps pushdown m 30:39`.split(/[|\n]/)) {
+    const [, n, k, id] = line.match(/^(.*) ([bdmw]) (\d+:\d+)$/);
+    SAME[id] = [n, k];
+  }
+  const GROUP = ['Bench press:b', 'Calf raise', 'Cardio', 'Carry', 'Chop', 'Core', 'Crunch', 'Curl', 'Deadlift:b', 'Fly', 'Hip raise', 'Hip stability', 'Hip swing', 'Hyperextension', 'Lateral raise:d', 'Leg curl', 'Leg raise', 'Lunge', 'Olympic lift:b', 'Plank', 'Plyometrics', 'Pull-up:w', 'Push-up:w', 'Row', 'Shoulder press', 'Shoulder stability', 'Shrug', 'Sit-up:w', 'Squat', 'Total body', 'Triceps extension', 'Warm-up'];
+  const SPORT = { 1: 'Run', 2: 'Ride', 5: 'Swim', 11: 'Walk', 13: 'Ski', 15: 'Row', 17: 'Hike', 4: 'Cardio', 10: 'Training' };
+  const words = s => { const t = String(s || '').replace(/_/g, ' ').trim(); return t && t[0].toUpperCase() + t.slice(1); };
+  const first = x => Array.isArray(x) ? x.find(y => y != null) : x;
+
+  function exercise(cat, sub, titles, hasWeight) {
+    const id = `${cat ?? 'x'}:${sub ?? 'x'}`;
+    if (SAME[id]) return { g: id, n: SAME[id][0], k: SAME[id][1] };
+    let [n, k] = (GROUP[cat] || 'Unknown exercise').split(':');
+    const t = titles[id];
+    if (t) n = words(t); else if (sub != null) n += ` (Garmin type ${sub})`;
+    if (!k || t) k = /dumbbell|kettlebell/i.test(n) ? 'd' : /barbell/i.test(n) ? 'b' : hasWeight ? 'm' : 'w';
+    return { g: id, n: n.slice(0, 60), k };
+  }
+
+  // Weights are stored to the nearest 1/16 kg, so 135 lb comes back as 135.03: settle on the plate-sized number.
+  function weight(kg, unit) {
+    const w = unit === 'lb' ? kg / 0.45359237 : kg, half = Math.round(w * 2) / 2;
+    return Math.abs(w - half) < 0.08 ? half : Math.round(w * 10) / 10;
+  }
+
+  // One FIT file in, one workout out: {id, data} or {why}
+  function read(bytes, unit, dateOf) {
+    const all = messages(bytes, [12, 18, 26, 225, 264]), of = n => all.filter(x => x.num === n).map(x => x.m);
+    const s = of(18)[0], sets = of(225);
+    if (!s || !s[2]) return { why: 'no workout in it' };
+    const start = (s[2] + EPOCH) * 1000, id = 'w-garmin-' + s[2], name = words(of(12)[0]?.[3]).slice(0, 80);
+    const secs = Math.round((s[8] ?? s[7] ?? 0) / 1000);
+    if (sets.length || (s[5] === 10 && s[6] === 20)) {
+      const titles = {}, by = new Map();
+      for (const t of of(264)) if (t[2]) titles[`${first(t[0])}:${first(t[1]) ?? 'x'}`] = t[2];
+      let missed = 0;
+      for (const x of sets) {
+        if (x[5] !== 1) continue; // rests
+        if (!(x[3] > 0)) { missed++; continue; }
+        const e = exercise(first(x[7]), first(x[8]), titles, x[4] > 0);
+        if (!by.has(e.g)) by.set(e.g, { ...e, sets: [] });
+        by.get(e.g).sets.push({ w: x[4] ? weight(x[4] / 16, unit) : 0, r: x[3], done: true, warm: false });
+      }
+      if (!by.size) return { why: 'no sets with reps in it' };
+      return { id, missed, data: { name: words(of(26)[0]?.[8]).slice(0, 80) || name || 'Strength', date: dateOf(start), start, end: start + (s[7] ?? s[8] ?? 0), unit, notes: '', src: 'garmin', ex: [...by.values()] } };
+    }
+    return { id, data: { cardio: true, name: name || SPORT[s[5]] || 'Cardio', sport: SPORT[s[5]] || name || 'Cardio', date: dateOf(start), start, time: secs, dist: (s[9] || 0) / 100, hr: s[16] || 0, cal: s[11] || 0, up: s[22] || 0, src: 'garmin' } };
+  }
+
+  async function unzip(b) {
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength), out = [];
+    let e = b.length - 22;
+    while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+    if (e < 0) throw Error('bad zip');
+    let p = v.getUint32(e + 16, true);
+    for (let n = v.getUint16(e + 10, true); n--;) {
+      const how = v.getUint16(p + 10, true), size = v.getUint32(p + 20, true), nl = v.getUint16(p + 28, true), at = v.getUint32(p + 42, true);
+      const name = new TextDecoder().decode(b.subarray(p + 46, p + 46 + nl));
+      p += 46 + nl + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+      if (!/\.(fit|zip)$/i.test(name)) continue;
+      const from = at + 30 + v.getUint16(at + 26, true) + v.getUint16(at + 28, true), raw = b.subarray(from, from + size);
+      const file = how === 0 ? raw : new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+      if (isZip(file)) out.push(...await unzip(file)); // Garmin's full account download holds zips inside a zip
+      else out.push(file);
+    }
+    return out;
+  }
+  const isZip = b => b[0] === 0x50 && b[1] === 0x4b, isFit = b => String.fromCharCode(...b.subarray(8, 12)) === '.FIT';
+  return { read, unzip, isZip, isFit };
+})();

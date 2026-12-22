@@ -1,0 +1,57 @@
+// Brings in new Garmin workouts from the person's own private GitHub repository, where an hourly job puts them.
+// The access token is typed into the app and kept only on this device: never put one in this file.
+const GarminSync = (() => {
+  const API = 'https://api.github.com/repos/', KEY = 'liftlog.sync';
+  localStorage.removeItem('liftlog.garmin'); // an earlier version kept a Garmin key here
+  const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
+  const store = change => localStorage.setItem(KEY, JSON.stringify({ ...load(), ...change }));
+  const fail = code => Object.assign(Error(code), { code });
+
+  async function file(path) {
+    const s = load();
+    let r;
+    try {
+      r = await fetch(`${API}${s.repo}/contents/${path}`, {
+        headers: { Authorization: 'Bearer ' + s.token, Accept: 'application/vnd.github.raw+json' },
+        credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(30000)
+      });
+    } catch (e) { throw fail(!navigator.onLine ? 'offline' : e.name === 'TimeoutError' ? 'slow' : 'unreached'); }
+    if (r.status === 401) throw fail('token');
+    if (r.status === 404) throw fail('missing');
+    if (r.status === 429 || (r.status === 403 && r.headers.get('x-ratelimit-remaining') === '0')) throw fail('busy');
+    if (r.status === 403) throw fail('token');
+    if (!r.ok) throw fail('other');
+    return r;
+  }
+
+  let running = false;
+  // take(bytes) files one workout; progress(n, of) reports; resolves to how many were new
+  async function run(take, progress) {
+    if (running || !load().token) return null;
+    running = true;
+    const mine = load().token, same = () => { if (load().token !== mine) throw fail('stopped'); };
+    let added = 0;
+    try {
+      let list;
+      try { list = (await (await file('index.json')).json()).files; } catch (e) { throw e.code ? e : fail('other'); }
+      if (!Array.isArray(list)) throw fail('other');
+      const seen = new Set(load().seen), todo = list.filter(id => /^\d+$/.test(id) && !seen.has(id));
+      for (const [i, id] of todo.entries()) {
+        same();
+        progress(i + 1, todo.length);
+        const bytes = new Uint8Array(await (await file(`data/${id}.zip`)).arrayBuffer());
+        same();
+        if (await take(bytes)) added++;
+        store({ seen: [...(load().seen || []), id] });
+      }
+      store({ at: Date.now(), error: '' });
+      return added;
+    } catch (e) {
+      if (load().token === mine) store({ error: e.code || 'other', tried: Date.now() });
+      throw e;
+    } finally { running = false; }
+  }
+  return { load, run, get running() { return running; },
+    connect(repo, token) { store({ repo, token, error: '', at: 0, tried: 0 }); },
+    forget() { const { seen, repo } = load(); localStorage.setItem(KEY, JSON.stringify({ seen, repo })); } };
+})();
