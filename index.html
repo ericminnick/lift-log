@@ -156,7 +156,7 @@ const PLAN=[['Push day','Bench press,Overhead press,Incline dumbbell press,Later
 const kindOf=n=>EX.find(e=>e.n===n)?.k||known().find(e=>e.n===n)?.k||'b';
 
 /* ---------- storage: everything lives on this device ---------- */
-const KEY='liftlog.data';
+const KEY='liftlog.data',APP=12; /* same number as VERSION in sw.js */
 let base=ls.get(KEY)||{},memo=null,broken=false;
 const doc=id=>base[id];
 const all=()=>memo||=Object.keys(base).filter(id=>Array.isArray(base[id]?.ex)).map(id=>({id,...base[id]}));
@@ -176,7 +176,7 @@ function put(id,data){
 /* One workout, recorded twice: logged here and on the watch. The copy logged here stays as it is and the watch's copy is
    tucked inside it (watch:{id,data}), so nothing counts twice and the two can be separated again (apart). Returns how many were joined. */
 function pair(){
-  const G=Object.keys(base).filter(id=>base[id]?.src==='garmin'&&(base[id].ex||base[id].sport==='Strength')&&id!==edit?.id);
+  const G=Object.keys(base).filter(id=>isLift(base[id])&&id!==edit?.id);
   const H=Object.keys(base).filter(id=>Array.isArray(base[id]?.ex)&&base[id].src!=='garmin'&&!base[id].active&&id!==edit?.id);
   const apart=new Set(H.map(h=>base[h].apart).filter(Boolean)),left=new Set(G.filter(g=>!apart.has(g)));let n=0;
   const free=()=>H.filter(h=>!base[h].watch&&!base[h].apart),join=(h,g)=>{base[h].watch={id:g,data:base[g]};delete base[g];left.delete(g);n++};
@@ -185,9 +185,12 @@ function pair(){
   /* logged as it happened: the times overlap, or are within 15 minutes */
   for(const g of[...left]){const w=base[g],end=w.end||w.start+(w.time||0)*1000;
     const o=h=>Math.min(end,base[h].end)-Math.max(w.start,base[h].start),h=free().filter(h=>base[h].end>base[h].start&&o(h)>=-9e5).sort((a,b)=>o(b)-o(a))[0];if(h)join(h,g)}
-  /* typed in afterwards, so only the day is known: join when there is just one of each */
-  for(const g of[...left]){const d=base[g].date,a=free().filter(h=>!base[h].end&&base[h].date===d);if(a.length===1&&[...left].filter(x=>base[x].date===d).length===1)join(a[0],g)}
+  /* logged at another time, such as typed in that evening: join when that day has just one of each */
+  for(const g of[...left]){const d=base[g].date,a=free().filter(h=>base[h].date===d);if(a.length===1&&[...left].filter(x=>base[x].date===d).length===1)join(a[0],g)}
   if(n)commit();return n}
+/* lifts from the watch that could be the same workout as this one: joined by hand when the app was not sure */
+const isLift=w=>!!w&&w.src==='garmin'&&(!!w.ex||w.sport==='Strength');
+const twin=w=>w.src==='garmin'||w.watch?null:Object.keys(base).filter(id=>isLift(base[id])&&Math.abs(day(base[id].date)-day(w.date))<9e7).sort((a,b)=>(base[a].date!==w.date)-(base[b].date!==w.date)||Math.abs(base[a].start-w.start)-Math.abs(base[b].start-w.start))[0]||null;
 /* another open copy of the app changed the log */
 addEventListener('storage',e=>{if(e.key===KEY){base=ls.get(KEY)||{};memo=null;refresh()}});
 /* never rebuild under someone's fingers */
@@ -348,7 +351,7 @@ function home(){
 <section><h2>Start from a template</h2><p class="dim" style="margin-bottom:10px">Change anything once you’re in.</p><div class="list">${PLAN.map(([n,x],i)=>`<div class="pick"><div><strong>${n}</strong><span>${x.split(',').join(', ')}</span></div><button data-a="plan" data-i="${i}" aria-label="Start ${n}">Start</button></div>`).join('')}</div></section>
 <section><h2 style="margin-bottom:10px">Settings</h2><div class="row"><label class="fld" style="flex:1">Weight unit<select id="unit" data-c="unit"><option value="lb"${u==='lb'?' selected':''}>Pounds (lb)</option><option value="kg"${u==='kg'?' selected':''}>Kilograms (kg)</option></select></label><label class="fld" style="flex:1">Rest timer<select id="restlen" data-c="rest">${[0,60,90,120,180,240,300].map(s=>`<option value="${s}"${conf().rest===s?' selected':''}>${s?s/60+' min':'Off'}</option>`).join('')}</select></label></div><label class="fld" style="margin-top:12px">Body weight (${u})<input id="bw" data-c="bw" inputmode="decimal" autocomplete="off" value="${conf().bw?r1(conv(conf().bw,'kg',u)):''}" style="color:var(--ink)"></label><p class="dim" style="font-size:15px;margin-top:6px">For assisted pull-ups and dips. ${conf().bwG?.kg?'It follows the weight in your Garmin profile, which comes with each watch workout.':'It fills in by itself from your next watch workout, if Garmin has it.'}</p><p style="margin-top:12px"><button data-a="old">Log a past workout</button></p></section>
 <section id="garmin">${garminBox()}</section>
-<section><h2>Backup</h2><p class="dim" style="margin-bottom:10px">Your log is stored only on this device. ${bk?`Last backup ${ago(ymd(new Date(bk))).replace(/^[TY]/,c=>c.toLowerCase())}${since?`, ${since} ${since===1?'workout':'workouts'} since`:''}.`:'Save a backup file now and then, and keep a copy off your phone.'}</p><div class="row"><button data-a="backup">Save backup</button><button data-a="restore">Restore backup</button><input type="file" id="file" multiple hidden aria-label="Garmin, backup or CSV files"></div>${canInstall?'<p style="margin-top:12px"><button data-a="install" class="go">Install on this device</button></p>':''}</section></div></div>`}
+<section><h2>Backup</h2><p class="dim" style="margin-bottom:10px">Your log is stored only on this device. ${bk?`Last backup ${ago(ymd(new Date(bk))).replace(/^[TY]/,c=>c.toLowerCase())}${since?`, ${since} ${since===1?'workout':'workouts'} since`:''}.`:'Save a backup file now and then, and keep a copy off your phone.'}</p><div class="row"><button data-a="backup">Save backup</button><button data-a="restore">Restore backup</button><input type="file" id="file" multiple hidden aria-label="Garmin, backup or CSV files"></div>${canInstall?'<p style="margin-top:12px"><button data-a="install" class="go">Install on this device</button></p>':''}<p class="dim" style="font-size:15px;margin-top:16px">Version ${APP}</p></section></div></div>`}
 
 const WHY={offline:'No internet right now. It will sync when you are back online.',slow:'GitHub took too long to answer. It will try again later.',unreached:'Could not reach GitHub. It will try again later.',token:'GitHub did not accept the token. It may have expired or been copied incompletely.',missing:'Nothing to read yet. Check the repository name, that the token covers it with Contents set to read-only, and that the Garmin sync job has run there once.',busy:'GitHub asked for a pause. It will carry on later.',other:'The repository sent back something unexpected. It will try again later.'};
 let going='';
@@ -436,7 +439,7 @@ function listHist(){
   for(const w of f.slice(0,shown)){const m=fmtD(w.date,{month:'long',year:'numeric'});if(m!==mo){o+=`${mo?'</div>':''}<h2 style="margin:${mo?28:0}px 0 8px">${m}</h2><div class="list">`;mo=m}
     if(w.cardio){o+=`<details data-id="${esc(w.id)}"${ui.open[w.id]?' open':''}><summary><div><strong>${esc(w.name)}</strong><span class="dim">${fmtD(w.date)}. ${runTxt(w)}</span></div></summary><div class="exs"><ul>${[w.hr&&`${nf(w.hr)} bpm average heart rate`,w.cal&&`${nf(w.cal)} calories`,w.up&&(DU()==='mi'?`${nf(Math.round(w.up*3.28084))} ft climbed`:`${nf(w.up)} m climbed`)].filter(Boolean).map(x=>`<li>${x}</li>`).join('')||'<li>No extra details in the file.</li>'}</ul>${w.sport==='Strength'?'<p class="dim">Garmin’s activity list has totals only. Import this workout’s own Garmin file to see each exercise, and it will replace this entry.</p>':''}<div class="row"><button class="txt" data-a="del">Delete</button></div></div></details>`;continue}
     const min=w.end&&w.end>w.start?Math.round((w.end-w.start)/6e4):0;
-    o+=`<details data-id="${esc(w.id)}"${ui.open[w.id]?' open':''}><summary><div><strong>${esc(w.name)}</strong><span class="dim">${fmtD(w.date)}. ${sets2(nsets(w))}, ${nf(Math.round(vol(w,u)))} ${u}${min&&min<600?`, ${min} min`:''}</span></div></summary><div class="exs">${w.ex.map(e=>`<div><strong>${esc(e.n)}</strong><ul>${e.sets.filter(s=>s.done).map(s=>`<li>${setTxt(s,w.unit,u,helped(e))}${s.warm?' <span class="dim">warm-up</span>':''}</li>`).join('')}</ul></div>`).join('')}${w.notes?`<p class="dim">${esc(w.notes)}</p>`:''}${w.watch?'<p class="dim">Your watch recorded this workout too. It counts once, with the sets you logged here.</p>':''}<div class="row"><button data-a="repeat">Repeat</button><button data-a="edit">Edit</button>${w.watch?'<button class="txt" data-a="split">Separate watch copy</button>':''}<button class="txt" data-a="del">Delete</button></div></div></details>`}
+    o+=`<details data-id="${esc(w.id)}"${ui.open[w.id]?' open':''}><summary><div><strong>${esc(w.name)}</strong><span class="dim">${fmtD(w.date)}. ${sets2(nsets(w))}, ${nf(Math.round(vol(w,u)))} ${u}${min&&min<600?`, ${min} min`:''}</span></div></summary><div class="exs">${w.ex.map(e=>`<div><strong>${esc(e.n)}</strong><ul>${e.sets.filter(s=>s.done).map(s=>`<li>${setTxt(s,w.unit,u,helped(e))}${s.warm?' <span class="dim">warm-up</span>':''}</li>`).join('')}</ul></div>`).join('')}${w.notes?`<p class="dim">${esc(w.notes)}</p>`:''}${w.watch?'<p class="dim">Your watch recorded this workout too. It counts once, with the sets you logged here.</p>':''}<div class="row"><button data-a="repeat">Repeat</button><button data-a="edit">Edit</button>${w.watch?'<button class="txt" data-a="split">Separate watch copy</button>':twin(w)?'<button class="txt" data-a="unite">Join with watch copy</button>':''}<button class="txt" data-a="del">Delete</button></div></div></details>`}
   $('#hist').innerHTML=o+'</div>'+(f.length>shown?'<p style="margin-top:16px"><button data-a="older">Show older workouts</button></p>':'')}
 
 function progress(){
@@ -536,6 +539,7 @@ main.addEventListener('click',ev=>{
     repeat(){const w=doc(id);w&&begin(w.name,w.ex)},
     old(){edit={id:'w-'+uidGen(),isNew:true,name:'Workout',date:ymd(new Date(Date.now()-864e5)),start:Date.now(),unit:conf().unit,notes:'',ex:[]};location.hash='log';draw()},
     edit(){edit={id,...clone(doc(id))};location.hash='log';draw()},
+    unite(){const old=doc(id),g=twin({id,...old});if(!g)return;const gw=base[g],{apart,...w}=old;delete base[g];put(id,{...w,watch:{id:g,data:gw}});draw();toast(`Joined with the watch’s ${fmtD(gw.date,{month:'short',day:'numeric'})} workout. It counts once.`,()=>{base[g]=gw;put(id,old);draw()})},
     split(){const{watch,...w}=doc(id),old=doc(id);base[watch.id]=watch.data;put(id,{...w,apart:watch.id});draw();toast('Now two workouts, and both count.',()=>{delete base[watch.id];put(id,old);draw()})},
     del(){const old=doc(id);put(id,null);draw();toast('Workout deleted.',()=>{put(id,old);draw()})},
     addex(){chooseEx()},swap(){chooseEx(i)},
@@ -648,6 +652,12 @@ draw();
 navigator.storage?.persist?.().catch(()=>{});
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();canInstall=e;if(view()==='log'&&!live)refresh()});
 sync();
-if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+/* a new version takes over at once, unless a workout is open: then it waits for the next time the app is opened */
+if('serviceWorker'in navigator){const sw=navigator.serviceWorker,had=!!sw.controller,idle=()=>!live&&!typing()&&!dlg.open&&!GarminSync.running;let mine=false;
+  sw.addEventListener('controllerchange',()=>{if(had&&mine)location.reload()});
+  sw.register('sw.js').then(r=>{
+    const go=()=>{if(had&&r.waiting&&idle()){mine=true;r.waiting.postMessage('go')}};
+    go();r.addEventListener('updatefound',()=>r.installing?.addEventListener('statechange',go));setInterval(go,3000);
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)r.update().catch(()=>{})})}).catch(()=>{})}
 }
 </script></body></html>
