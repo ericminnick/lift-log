@@ -30,7 +30,7 @@ const PLAN=[['Push day','Bench press,Overhead press,Incline dumbbell press,Later
 const kindOf=n=>EX.find(e=>e.n===n)?.k||known().find(e=>e.n===n)?.k||'b';
 
 /* ---------- storage: everything lives on this device ---------- */
-const KEY='liftlog.data',APP=17; /* same number as VERSION in sw.js */
+const KEY='liftlog.data',APP=18; /* same number as VERSION in sw.js */
 let base=ls.get(KEY)||{},memo=null,broken=false;
 const doc=id=>base[id];
 const all=()=>memo||=Object.keys(base).filter(id=>Array.isArray(base[id]?.ex)).map(id=>({id,...base[id]}));
@@ -410,7 +410,7 @@ function chooseMuscles(n){const t=trains(n)||{main:[],help:[]},own=program().m.s
 /* workouts to copy into the plan: the latest of each name already done, then the templates */
 function chooseCopy(){const seen=new Set,L=[...past().filter(w=>w.ex.length&&!seen.has(w.name)&&seen.add(w.name)).slice(0,20).map(w=>({n:w.name,t:ago(w.date),ex:w.ex.map(e=>({n:e.n,k:e.k,s:e.sets.filter(good).length||e.sets.length||1}))})),
     ...PLAN.map(([n,x])=>({n,t:'Template',ex:x.split(',').map(n=>({n,k:kindOf(n),s:3}))}))];
-  dlg.innerHTML=`<div class="dlg"><div class="row sp"><h2>Copy a workout</h2><button data-x>Close</button></div><div id="exlist" class="list">${L.map((w,i)=>`<button data-i="${i}"><div><strong>${esc(w.n)}</strong><br><span>${esc(w.ex.map(e=>e.n).join(', '))}</span></div><span>${w.t}</span></button>`).join('')}</div></div>`;
+  dlg.innerHTML=`<div class="dlg"><div class="row sp"><h2>Copy a workout</h2><button data-x>Close</button></div><div class="copy">${L.map((w,i)=>`<button data-i="${i}"><strong>${esc(w.n)}</strong><span class="when">${w.t}</span><span class="what">${esc(w.ex.map(e=>e.n).join(', '))}</span></button>`).join('')}</div></div>`;
   dlg.onclick=e=>{const b=e.target.closest('[data-i]');if(b){dlg.close();const w=L[b.dataset.i];addDay(w.n,w.ex)}else if(e.target===dlg||e.target.closest('[data-x]'))dlg.close()};dlg.showModal()}
 /* the same exercise twice in one workout becomes one line */
 function addDay(n,ex){const P=clone(program()),id='p-'+uidGen(),by=new Map;for(const e of ex){const o=by.get(e.n);if(o)o.s=Math.min(20,o.s+e.s);else by.set(e.n,{n:e.n,k:e.k,s:Math.min(20,e.s)})}

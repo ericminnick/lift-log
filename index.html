@@ -99,9 +99,9 @@ summary strong{display:block;font-size:17px}
 dialog{border:0;border-radius:10px;background:var(--bg);color:var(--ink);padding:20px;width:min(520px,calc(100% - 24px));max-height:88%;overflow:auto}
 dialog::backdrop{background:#0009}
 .dlg{display:grid;gap:14px}
-#exlist{max-height:46vh;overflow:auto}
+#exlist{max-height:46vh;overflow:auto;grid-auto-rows:max-content}
 #exlist button{display:flex;width:100%;justify-content:space-between;align-items:center;gap:10px;background:none;text-align:left;border-radius:0;padding:8px 4px;font-weight:500}
-#exlist button span{color:var(--dim);font-weight:400;font-size:15px}
+#exlist button span{flex:0 0 auto;max-width:45%;text-align:right;color:var(--dim);font-weight:400;font-size:15px}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#17181a;color:#fff;border:1px solid #55595e;border-radius:8px;padding:8px 8px 8px 16px;display:flex;gap:12px;align-items:center;width:max-content;max-width:calc(100% - 24px);z-index:9;min-height:52px}
 #toast button{background:#3a3e42;color:#fff}
 #chart{position:relative}
@@ -128,12 +128,16 @@ dialog::backdrop{background:#0009}
 .mus{background:none;padding:0;min-height:32px;font-weight:400;font-size:15px;line-height:1.25;color:var(--dim);text-align:left;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line)}
 .mus.pr{display:inline;color:var(--red);font-weight:600}
 .step{display:flex;align-items:center;gap:6px}.step button{width:44px;padding:0;font-size:20px}.step span{min-width:46px;text-align:center;font-variant-numeric:tabular-nums}
+.pt strong{display:block}
 .pb{grid-column:1/-1;display:flex;margin-left:-10px}
 .mw details{border-top:1px solid var(--line)}.mw details:last-child{border-bottom:1px solid var(--line)}
 .mw summary{display:grid;grid-template-columns:112px minmax(0,1fr) 66px;gap:10px;padding:8px 0}.mw summary::after{content:none}
 .mw i{display:block;height:14px;position:relative}.mw i::after{content:"";position:absolute;left:var(--g);top:-5px;bottom:-5px;border-left:2px solid var(--ink)}
 .mw b{display:block;height:100%;background:var(--red);border-radius:0 4px 4px 0}
 .mw .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.mw .from{padding:0 0 10px;display:grid;gap:4px;font-size:15px}
+.copy{border-top:1px solid var(--line)}
+.copy button{display:block;width:100%;height:auto;padding:12px 2px;background:none;border-radius:0;border-bottom:1px solid var(--line);text-align:left;font-weight:400;line-height:1.35}
+.copy strong{font-size:17px;overflow-wrap:anywhere}.copy span{color:var(--dim);font-size:15px}.copy .when{margin-left:8px;white-space:nowrap}.copy .what{display:block;margin-top:2px}
 .ms{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:6px 12px;align-items:center}
 .seg{display:flex;gap:4px;flex-wrap:wrap}
 .seg [aria-pressed=true]{background:var(--ink);color:var(--bg)}
