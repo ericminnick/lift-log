@@ -107,6 +107,7 @@ dialog::backdrop{background:#0009}
 #chart{position:relative}
 #chart svg{display:block;width:100%;height:260px}
 #chart text{fill:var(--dim);font-size:13px}
+#hist .act>h3{margin:14px 0 8px}
 #hist section{display:grid;gap:8px;margin-top:24px}
 .facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:14px 12px}
 .facts .num{display:block;font-size:28px}.facts span:last-child{display:block;color:var(--dim);font-size:15px;line-height:1.25}
@@ -166,7 +167,7 @@ const PLAN=[['Push day','Bench press,Overhead press,Incline dumbbell press,Later
 const kindOf=n=>EX.find(e=>e.n===n)?.k||known().find(e=>e.n===n)?.k||'b';
 
 /* ---------- storage: everything lives on this device ---------- */
-const KEY='liftlog.data',APP=14; /* same number as VERSION in sw.js */
+const KEY='liftlog.data',APP=15; /* same number as VERSION in sw.js */
 let base=ls.get(KEY)||{},memo=null,broken=false;
 const doc=id=>base[id];
 const all=()=>memo||=Object.keys(base).filter(id=>Array.isArray(base[id]?.ex)).map(id=>({id,...base[id]}));
@@ -385,17 +386,20 @@ async function takeSynced(b){
     for(const o of near)delete base[o];base[g.id]=g.data;any=true;
     if(!commit())throw Object.assign(Error('full'),{code:'other'})}
   return any}
-/* runs that came in before splits and charts were kept: read their file again. Ones that were deleted stay deleted */
+/* workouts that came in before splits, charts and heart rate were kept: read their file again. Ones that were deleted stay deleted, and sets are left as they are */
 async function deepen(b){
   for(const x of Garmin.isZip(b)?await Garmin.unzip(b):[b]){let g;try{g=Garmin.read(x,conf().unit,t=>ymd(new Date(t)))}catch{continue}if(g.why)continue;body(g);
-    if(!g.data.cardio)continue;
+    if(g.data.ex){const is=(id,o)=>id===g.id||Math.abs(o.start-g.data.start)<12e4,h=Object.values(base).find(o=>o?.watch&&is(o.watch.id,o.watch.data));
+      const{time,hr,cal,more}=g.data,t=h?h.watch.data:base[g.id];if(!t||t.more)continue;
+      if(h&&t.csv)h.watch={id:g.id,data:g.data};else Object.assign(t,{time,hr,cal,more});
+      if(!commit())throw Object.assign(Error('full'),{code:'other'});continue}
     const at=base[g.id]?g.id:Object.keys(base).find(o=>base[o]?.csv&&base[o].sport!=='Strength'&&Math.abs(base[o].start-g.data.start)<12e4);if(!at||base[at].more)continue;
     delete base[at];base[g.id]=g.data;if(!commit())throw Object.assign(Error('full'),{code:'other'})}}
 async function sync(asked){
   const g=GarminSync.load(),last=Math.max(g.at||0,g.tried||0);
   if(!g.token||GarminSync.running||(!asked&&(!navigator.onLine||Date.now()-last<9e5)))return;
   going='Checking for new workouts…';paintG();const bw=conf().bw;let more=false;
-  try{const n=await GarminSync.run(takeSynced,(i,of,old)=>{going=old?`Adding splits and charts, ${i} of ${of}…`:`Fetching workout ${i} of ${of}…`;more||=old;paintG()},conf().bwG?null:bodyFrom,deepen);going='';
+  try{const n=await GarminSync.run(takeSynced,(i,of,old)=>{going=old?`Adding details from your watch, ${i} of ${of}…`:`Fetching workout ${i} of ${of}…`;more||=old;paintG()},conf().bwG?null:bodyFrom,deepen);going='';
     const j=pair();if(n||j||more||conf().bw!==bw)refresh();if(n||asked)toast(n?`${n} new ${n===1?'workout':'workouts'} from Garmin.${j?` ${j===1?'One was':j+' were'} joined to what you logged here.`:''}`:'No new workouts yet.')}
   catch(e){going='';pair();refresh();if(asked&&e.code!=='stopped')toast('Garmin sync did not finish. See the Garmin section on the Log page.')}
   paintG()}
@@ -450,17 +454,17 @@ const hgt=m=>DU()==='mi'?m*3.28084:m,HU=()=>DU()==='mi'?'ft':'m';
 const signed=n=>`${n>0?'+':n<0?'−':''}${nf(Math.abs(Math.round(n)))}`;
 const spd=(w,ms)=>paced(w)?clock(1/far(ms)):r1(far(ms)*3600)+'',SU=w=>paced(w)?'/'+DU():DU()==='mi'?'mph':'km/h';
 function activity(w,el){
-  const m=w.more||{},feet=['Run','Walk','Hike'].includes(w.sport),step=c=>feet?c*2:c,speedy=w.dist>0&&w.time>0&&w.sport!=='Swim';
+  const lift=!!w.ex,m=w.more||{},feet=['Run','Walk','Hike'].includes(w.sport),step=c=>feet?c*2:c,speedy=w.dist>0&&w.time>0&&w.sport!=='Swim';
   const F=[[w.dist?d2(far(w.dist)):'',DU()],[clock(w.time),'time'],[speedy?spd(w,w.dist/w.time):'',SU(w)+' average'],[speedy&&m.top?spd(w,m.top/100):'',SU(w)+' fastest'],[w.hr?nf(w.hr):'','bpm average'],[m.mhr?nf(m.mhr):'','bpm highest'],
-    [m.cad?nf(step(m.cad)):'',feet?'steps a minute':'rpm'],[m.pw?nf(m.pw):'','watts average'],[w.cal?nf(w.cal):'','calories'],[w.up?nf(Math.round(hgt(w.up))):'',HU()+' climbed'],[m.down?nf(Math.round(hgt(m.down))):'',HU()+' down'],[m.el>w.time+30?clock(m.el):'','with pauses'],[m.te?r1(m.te).toFixed(1):'','aerobic effect, of 5'],[m.ate?r1(m.ate).toFixed(1):'','anaerobic effect, of 5']].filter(x=>x[0]);
+    [m.wk?clock(m.wk):'','lifting'],[m.rn?clock(m.rs/m.rn):'','average rest'],[m.cad&&!lift?nf(step(m.cad)):'',feet?'steps a minute':'rpm'],[m.pw?nf(m.pw):'','watts average'],[w.cal?nf(w.cal):'','calories'],[w.up?nf(Math.round(hgt(w.up))):'',HU()+' climbed'],[m.down&&!lift?nf(Math.round(hgt(m.down))):'',HU()+' down'],[m.el>w.time+30?clock(m.el):'','with pauses'],[m.te?r1(m.te).toFixed(1):'','aerobic effect, of 5'],[m.ate?r1(m.ate).toFixed(1):'','anaerobic effect, of 5']].filter(x=>x[0]);
   const Z=m.z?[m.z[0],...m.z.slice(1,5),(m.z[5]||0)+(m.z[6]||0)]:[],zt=Z.reduce((a,b)=>a+b,0),zmax=Math.max(...Z,1),zn=i=>i?`Zone ${i}`:'Below zone 1',zr=i=>i===0?`under ${m.zb[0]}`:i===5?`${m.zb[4]} and up`:`${m.zb[i-1]}–${m.zb[i]}`;
   const S=(DU()==='mi'?m.mi:m.km)||[],full=S.filter(s=>s[0]>=(DU()==='mi'?1609:1000)&&s[1]>0),best=full.length>1?Math.min(...full.map(s=>s[1])):0,P=m.pts||[];
-  const C=[speedy&&{t:paced(w)?'Pace':'Speed',i:1,f:v=>spd(w,v/100),u:SU(w)},{t:'Heart rate',i:2,f:v=>nf(Math.round(v)),u:'bpm'},{t:'Elevation',i:3,f:v=>nf(Math.round(hgt(v/10))),u:HU()}].filter(c=>c&&P.filter(p=>p[c.i]!=null&&(c.i!==1||p[1]>0)).length>4);
-  el.innerHTML=`<div class="facts">${F.map(([a,b])=>`<div><span class="num">${a}</span><span>${b}</span></div>`).join('')}</div>
-${C.length?`<section><h3>Along the way</h3><p class="dim read" role="status">Touch a chart to read any point.</p><div class="lines" tabindex="0" role="group" aria-label="Charts of ${C.map(c=>c.t.toLowerCase()).join(', ')}. Use the arrow keys to step through.">${C.map(c=>`<div><p>${c.t}, ${c.u}</p><div class="ln"></div></div>`).join('')}</div></section>`:''}
+  const C=[speedy&&{t:paced(w)?'Pace':'Speed',i:1,f:v=>spd(w,v/100),u:SU(w)},{t:'Heart rate',i:2,f:v=>nf(Math.round(v)),u:'bpm'},!lift&&{t:'Elevation',i:3,f:v=>nf(Math.round(hgt(v/10))),u:HU()}].filter(c=>c&&P.filter(p=>p[c.i]!=null&&(c.i!==1||p[1]>0)).length>4);
+  el.innerHTML=`${lift?'<h3>From your watch</h3>':''}<div class="facts">${F.map(([a,b])=>`<div><span class="num">${a}</span><span>${b}</span></div>`).join('')}</div>
+${C.length?`<section><h3>${lift?'During the workout':'Along the way'}</h3><p class="dim read" role="status">Touch a chart to read any point.</p><div class="lines" tabindex="0" role="group" aria-label="Charts of ${C.map(c=>c.t.toLowerCase()).join(', ')}. Use the arrow keys to step through.">${C.map(c=>`<div><p>${c.t}, ${c.u}</p><div class="ln"></div></div>`).join('')}</div></section>`:''}
 ${zt?`<section><h3>Heart rate zones</h3><div class="zones">${Z.map((s,i)=>s||i?`<div><span>${zn(i)}<small>${zr(i)} bpm</small></span><i><b style="width:${s/zmax*100}%"></b></i><span>${clock(s)}<small>${Math.round(s/zt*100)}%</small></span></div>`:'').join('')}</div></section>`:''}
 ${S.length?`<section><h3>Splits</h3><table class="splits"><thead><tr><th>${DU()==='mi'?'Mile':'Km'}</th><th>${paced(w)?'Pace':'Time'}</th><th>Heart rate</th><th>Elevation</th></tr></thead><tbody>${S.map((s,i)=>{const whole=s[0]>=(DU()==='mi'?1609:1000);return`<tr><td>${whole?i+1:d2(far(s[0]))+' '+DU()}</td><td>${s[1]>0?clock(paced(w)?s[1]/far(s[0]):s[1]):'–'}${whole&&s[1]===best?' <span class="pr">Fastest</span>':''}</td><td>${s[2]?s[2]+' bpm':'–'}</td><td>${s[3]==null?'–':signed(hgt(s[3]/10))+' '+HU()}</td></tr>`}).join('')}</tbody></table></section>`:''}
-${w.more||w.sport==='Strength'?'':`<p class="dim">${w.csv&&!GarminSync.load().token?'Garmin’s activity list has totals only. Import this activity’s own Garmin file for splits and charts.':'Splits and charts are added the next time the app syncs with Garmin.'}</p>`}`;
+${w.more||w.sport==='Strength'?'':lift?'<p class="dim">Heart rate and more are added the next time the app syncs with Garmin.</p>':`<p class="dim">${w.csv&&!GarminSync.load().token?'Garmin’s activity list has totals only. Import this activity’s own Garmin file for splits and charts.':'Splits and charts are added the next time the app syncs with Garmin.'}</p>`}`;
   if(!C.length)return;
   const box=$('.lines',el),read=$('.read',el),slots=[...el.querySelectorAll('.ln')],x1=P.at(-1)[0]||1;let W=0,at=0;const L=48,R=8,H=110,T=8,B=8,X=v=>L+v/x1*(W-L-R);
   const xt=v=>m.moved?`${d2(far(v))} ${DU()}`:clock(v);
@@ -487,7 +491,7 @@ function listHist(){
   for(const w of f.slice(0,shown)){const m=fmtD(w.date,{month:'long',year:'numeric'});if(m!==mo){o+=`${mo?'</div>':''}<h2 style="margin:${mo?28:0}px 0 8px">${m}</h2><div class="list">`;mo=m}
     if(w.cardio){o+=`<details data-id="${esc(w.id)}"${ui.open[w.id]?' open':''}><summary><div><strong>${esc(w.name)}</strong><span class="dim">${fmtD(w.date)}. ${runTxt(w)}</span></div></summary><div class="exs"><div class="act"></div>${w.sport==='Strength'?'<p class="dim">Garmin’s activity list has totals only. Import this workout’s own Garmin file to see each exercise, and it will replace this entry.</p>':''}<div class="row"><button class="txt" data-a="del">Delete</button></div></div></details>`;continue}
     const min=w.end&&w.end>w.start?Math.round((w.end-w.start)/6e4):0;
-    o+=`<details data-id="${esc(w.id)}"${ui.open[w.id]?' open':''}><summary><div><strong>${esc(w.name)}</strong><span class="dim">${fmtD(w.date)}. ${sets2(nsets(w))}, ${nf(Math.round(vol(w,u)))} ${u}${min&&min<600?`, ${min} min`:''}</span></div></summary><div class="exs">${w.ex.map(e=>`<div><strong>${esc(e.n)}</strong><ul>${e.sets.filter(s=>s.done).map(s=>`<li>${setTxt(s,w.unit,u,helped(e))}${s.warm?' <span class="dim">warm-up</span>':''}</li>`).join('')}</ul></div>`).join('')}${w.notes?`<p class="dim">${esc(w.notes)}</p>`:''}${w.watch?'<p class="dim">Your watch recorded this workout too. It counts once, with the sets you logged here.</p>':''}<div class="row"><button data-a="repeat">Repeat</button><button data-a="edit">Edit</button>${w.watch?'<button class="txt" data-a="split">Separate watch copy</button>':twin(w)?'<button class="txt" data-a="unite">Join with watch copy</button>':''}<button class="txt" data-a="del">Delete</button></div></div></details>`}
+    o+=`<details data-id="${esc(w.id)}"${ui.open[w.id]?' open':''}><summary><div><strong>${esc(w.name)}</strong><span class="dim">${fmtD(w.date)}. ${sets2(nsets(w))}, ${nf(Math.round(vol(w,u)))} ${u}${min&&min<600?`, ${min} min`:''}</span></div></summary><div class="exs">${w.ex.map(e=>`<div><strong>${esc(e.n)}</strong><ul>${e.sets.filter(s=>s.done).map(s=>`<li>${setTxt(s,w.unit,u,helped(e))}${s.warm?' <span class="dim">warm-up</span>':''}</li>`).join('')}</ul></div>`).join('')}${w.notes?`<p class="dim">${esc(w.notes)}</p>`:''}${w.watch||w.src==='garmin'?'<div class="act"></div>':''}${w.watch?'<p class="dim">Your watch recorded this workout too. It counts once, with the sets you logged here.</p>':''}<div class="row"><button data-a="repeat">Repeat</button><button data-a="edit">Edit</button>${w.watch?'<button class="txt" data-a="split">Separate watch copy</button>':twin(w)?'<button class="txt" data-a="unite">Join with watch copy</button>':''}<button class="txt" data-a="del">Delete</button></div></div></details>`}
   $('#hist').innerHTML=o+'</div>'+(f.length>shown?'<p style="margin-top:16px"><button data-a="older">Show older workouts</button></p>':'')}
 
 function progress(){
@@ -621,7 +625,7 @@ main.addEventListener('input',ev=>{const t=ev.target,f=t.dataset.f;
 main.addEventListener('change',ev=>{const t=ev.target,c=t.dataset.c;if(t.id==='file'){const f=[...t.files];t.value='';if(f.length)restore(f);return}if(!c)return;
   if(c==='bw'){const v=val(t.value),kg=v?conv(v,conf().unit,'kg'):0;if(v&&!okBody(kg)){toast('That does not look like a body weight.');draw();return}put('settings',{...conf(),bw:kg,bwAt:Date.now()});draw();return}
   if(c==='pex')ui.ex=t.value;else put('settings',{...conf(),[c]:c==='rest'?+t.value:t.value});draw()});
-main.addEventListener('toggle',e=>{const id=e.target.dataset?.id;if(!id)return;ui.open[id]=e.target.open;const el=$('.act',e.target);if(el&&e.target.open&&!el.firstChild&&doc(id))activity(doc(id),el)},true);
+main.addEventListener('toggle',e=>{const id=e.target.dataset?.id;if(!id)return;ui.open[id]=e.target.open;const el=$('.act',e.target);const w=doc(id),g=w?.watch?.data||w;if(el&&e.target.open&&!el.firstChild&&g)activity(g,el)},true);
 main.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('.set input')){e.preventDefault();e.target.dataset.f==='w'?e.target.nextElementSibling.focus():(e.target.blur(),e.target.nextElementSibling.click())}});
 main.addEventListener('focusin',e=>{if(e.target.matches('.set input'))e.target.select()});
 addEventListener('hashchange',()=>{if(draw.v!==view())draw()});
@@ -665,7 +669,7 @@ async function restore(files){
   const okId=id=>/^[\w-]{3,80}$/.test(id)&&id!=='__proto__';
   const clean=w=>{
     if(okC(w))return{cardio:true,name:w.name,sport:w.sport,date:w.date,start:num(w.start),time:num(w.time),dist:num(w.dist),hr:num(w.hr),cal:num(w.cal),up:num(w.up),...(w.sets?{sets:num(w.sets)}:{}),...(w.reps?{reps:num(w.reps)}:{}),...(w.csv?{csv:true}:{}),...(w.more?{more:numbers(w.more)}:{}),src:'garmin'};
-    if(okW(w))return{name:w.name,date:w.date,start:num(w.start),...(w.end?{end:num(w.end)}:{}),unit:w.unit,notes:String(w.notes||''),...(okBody(w.bw)?{bw:w.bw}:{}),...(w.active?{active:true}:{}),...(STYLE[w.style]?{style:w.style}:{}),...(w.src==='garmin'?{src:'garmin'}:{}),ex:w.ex.map(e=>({n:e.n,k:e.k,...(/^\w+:\w+$/.test(e.g)?{g:e.g}:{}),sets:e.sets.map(s=>({w:s.w??null,r:s.r??null,done:!!s.done,warm:!!s.warm}))}))}};
+    if(okW(w))return{name:w.name,date:w.date,start:num(w.start),...(w.end?{end:num(w.end)}:{}),unit:w.unit,notes:String(w.notes||''),...(okBody(w.bw)?{bw:w.bw}:{}),...(w.active?{active:true}:{}),...(STYLE[w.style]?{style:w.style}:{}),...(w.src==='garmin'?{src:'garmin',time:num(w.time),hr:num(w.hr),cal:num(w.cal),...(w.more?{more:numbers(w.more)}:{})}:{}),ex:w.ex.map(e=>({n:e.n,k:e.k,...(/^\w+:\w+$/.test(e.g)?{g:e.g}:{}),sets:e.sets.map(s=>({w:s.w??null,r:s.r??null,done:!!s.done,warm:!!s.warm}))}))}};
   const take=(id,w)=>{const c=okId(id)&&clean(w);if(!c)return;add[id]=c;if(c.src==='garmin')return;
     const x=okId(w.watch?.id)&&clean(w.watch.data);if(x?.src==='garmin')c.watch={id:w.watch.id,data:x};else if(okId(w.apart))c.apart=w.apart};
   const fit=(b,name)=>{const g=Garmin.read(b,conf().unit,t=>ymd(new Date(t)));if(g.why){bad.push(`${name}: ${g.why}`);return}

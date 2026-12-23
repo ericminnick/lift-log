@@ -90,10 +90,10 @@ Bench dip w 30:0|Dip w 30:2|Dip w 30:40|Overhead triceps extension m 30:5|Skull 
     return Math.abs(w - half) < 0.08 ? half : Math.round(w * 10) / 10;
   }
 
-  // What a run or ride has beyond its totals. Where it took place is left out on purpose.
+  // What a workout has beyond its totals or its sets. Where it took place is left out on purpose.
   // pts: up to 120 points of [metres (or seconds, with no distance), speed in cm/s, heart rate, height in dm]
   // mi and km: splits of [metres, seconds, heart rate, change in height in dm]
-  function details(of, s) {
+  function details(of, s, sets = []) {
     const n = x => (Number.isFinite(x) ? x : 0), alt = m => m[78] ?? m[2], avg = a => (a.length ? a.reduce((x, y) => x + y) / a.length : null);
     // seconds on the timer, so pauses do not count
     const spans = [];
@@ -127,9 +127,11 @@ Bench dip w 30:0|Dip w 30:2|Dip w 30:40|Overhead triceps extension m 30:5|Skull 
       pts.push([Math.round(x(z)), moved && z.t > last.t ? Math.round((z.d - last.d) / (z.t - last.t) * 100) : null, hrOf(c), h == null ? null : Math.round(h * 10)]);
       last = z;
     }
+    // time under the bar, and the rests between sets
+    const sum = type => sets.filter(x => x[5] === type && x[0] > 0).map(x => x[0] / 1000), work = sum(1), rests = sum(0), tot = a => Math.round(a.reduce((x, y) => x + y, 0));
     const zone = of(216).find(m => m[0] === 18 && Array.isArray(m[2]) && Array.isArray(m[6]) && m[6].every(v => v > 0));
     return { el: Math.round(n(s[7]) / 1000), mhr: n(s[17]), cad: n(s[18]), mcad: n(s[19]), top: Math.round(n(s[125] ?? s[15]) / 10), down: n(s[23]), pw: n(s[20]), te: n(s[24]) / 10, ate: n(s[137]) / 10,
-      moved: moved ? 1 : 0, ...(zone ? { z: zone[2].map(v => Math.round(n(v) / 1000)), zb: zone[6] } : {}), mi: splits(1609.344), km: splits(1000), pts };
+      moved: moved ? 1 : 0, ...(sets.length ? { wk: tot(work), rs: tot(rests), rn: rests.length } : {}), ...(zone ? { z: zone[2].map(v => Math.round(n(v) / 1000)), zb: zone[6] } : {}), mi: splits(1609.344), km: splits(1000), pts };
   }
 
   // One FIT file in, one workout out: {id, kg, data} or {why}
@@ -152,7 +154,7 @@ Bench dip w 30:0|Dip w 30:2|Dip w 30:40|Overhead triceps extension m 30:5|Skull 
         by.get(e.g).sets.push({ w: x[4] ? weight(x[4] / 16, unit) : 0, r: x[3], done: true, warm: false });
       }
       if (!by.size) return { why: 'no sets with reps in it' };
-      return { id, missed, kg, data: { name: words(of(26)[0]?.[8]).slice(0, 80) || name || 'Strength', date: dateOf(start), start, end: start + (s[7] ?? s[8] ?? 0), unit, notes: '', src: 'garmin', ex: [...by.values()] } };
+      return { id, missed, kg, data: { name: words(of(26)[0]?.[8]).slice(0, 80) || name || 'Strength', date: dateOf(start), start, end: start + (s[7] ?? s[8] ?? 0), unit, notes: '', src: 'garmin', time: secs, hr: s[16] || 0, cal: s[11] || 0, more: details(of, s, sets), ex: [...by.values()] } };
     }
     return { id, kg, data: { cardio: true, name: name || SPORT[s[5]] || 'Cardio', sport: SPORT[s[5]] || name || 'Cardio', date: dateOf(start), start, time: secs, dist: (s[9] || 0) / 100, hr: s[16] || 0, cal: s[11] || 0, up: s[22] || 0, src: 'garmin', more: details(of, s) } };
   }

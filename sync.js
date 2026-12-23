@@ -25,7 +25,7 @@ const GarminSync = (() => {
   }
 
   let running = false;
-  // again(bytes) is shown, once, each workout that came in before the app kept details like splits
+  // again(bytes) is shown, once, each workout that came in before the app kept details like splits and heart rate
   // peek(bytes), if given, is shown the latest workout already here, to read the body weight in it
   // take(bytes) files one workout; progress(n, of) reports; resolves to how many were new
   async function run(take, progress, peek, again) {
@@ -38,7 +38,7 @@ const GarminSync = (() => {
       try { list = (await (await file('index.json')).json()).files; } catch (e) { throw e.code ? e : fail('other'); }
       if (!Array.isArray(list)) throw fail('other');
       const seen = new Set(load().seen), todo = list.filter(id => /^\d+$/.test(id) && !seen.has(id));
-      if (again && !load().old) store({ old: [...seen] });
+      if (again && load().deep !== 2) store({ deep: 2, old: [...seen] }); // raise the number when the app keeps more than before
       const last = peek && !todo.length && list.filter(id => /^\d+$/.test(id)).sort((a, b) => b - a)[0];
       if (last) { const b = new Uint8Array(await (await file(`data/${last}.zip`)).arrayBuffer()); same(); await peek(b); }
       for (const [i, id] of todo.entries()) {
@@ -67,5 +67,5 @@ const GarminSync = (() => {
   }
   return { load, run, get running() { return running; },
     connect(repo, token) { store({ repo, token, error: '', at: 0, tried: 0 }); },
-    forget() { const { seen, repo, old } = load(); localStorage.setItem(KEY, JSON.stringify({ seen, repo, old })); } };
+    forget() { const { seen, repo, old, deep } = load(); localStorage.setItem(KEY, JSON.stringify({ seen, repo, old, deep })); } };
 })();
