@@ -90,9 +90,51 @@ Bench dip w 30:0|Dip w 30:2|Dip w 30:40|Overhead triceps extension m 30:5|Skull 
     return Math.abs(w - half) < 0.08 ? half : Math.round(w * 10) / 10;
   }
 
+  // What a run or ride has beyond its totals. Where it took place is left out on purpose.
+  // pts: up to 120 points of [metres (or seconds, with no distance), speed in cm/s, heart rate, height in dm]
+  // mi and km: splits of [metres, seconds, heart rate, change in height in dm]
+  function details(of, s) {
+    const n = x => (Number.isFinite(x) ? x : 0), alt = m => m[78] ?? m[2], avg = a => (a.length ? a.reduce((x, y) => x + y) / a.length : null);
+    // seconds on the timer, so pauses do not count
+    const spans = [];
+    for (const e of of(21)) if (e[0] === 0 && e[253]) {
+      if (e[1] === 0) { if (!spans.length || spans.at(-1)[1] != null) spans.push([e[253], null]); } else if ([1, 4, 8, 9].includes(e[1]) && spans.length && spans.at(-1)[1] == null) spans.at(-1)[1] = e[253];
+    }
+    const first = s[2], timer = t => (spans.length ? spans.reduce((a, [b, e]) => a + Math.max(0, Math.min(t, e ?? t) - b), 0) : t - first);
+    let far = 0;
+    const rec = of(20).filter(r => r[253] >= first).map(r => ({ d: far = Math.max(far, n(r[5]) / 100), t: timer(r[253]), hr: r[3] || null, h: alt(r) == null ? null : alt(r) / 5 - 500 }));
+    const moved = far > 100, x = r => (moved ? r.d : r.t), end = rec.length ? x(rec.at(-1)) : 0;
+    const chunk = (from, to) => rec.filter(r => x(r) > from && x(r) <= to), hrOf = a => { const h = avg(a.map(r => r.hr).filter(Boolean)); return h && Math.round(h); };
+    const at = (d, key) => { // value of key at distance d, between the two nearest records
+      const i = rec.findIndex(r => r.d >= d), b = rec[i < 0 ? rec.length - 1 : i], a = rec[Math.max(0, i - 1)] || b;
+      return a[key] == null || b[key] == null ? null : b.d > a.d ? a[key] + (b[key] - a[key]) * Math.min(1, Math.max(0, (d - a.d) / (b.d - a.d))) : b[key];
+    };
+    const splits = unit => {
+      const out = [];
+      if (!moved) return out;
+      for (let a = 0; a < far - unit * 0.05 && out.length < 200; a += unit) {
+        const b = Math.min(a + unit, far), h0 = at(a, 'h'), h1 = at(b, 'h');
+        out.push([Math.round(b - a), Math.round((at(b, 't') - (a ? at(a, 't') : 0)) * 10) / 10, hrOf(chunk(a, b)), h0 == null || h1 == null ? null : Math.round((h1 - h0) * 10)]);
+      }
+      return out;
+    };
+    const pts = [], N = Math.min(120, Math.floor(rec.length / 3));
+    let last = rec[0];
+    for (let i = 1; i <= N && end; i++) {
+      const c = chunk(end * (i - 1) / N, end * i / N);
+      if (!c.length) continue;
+      const z = c.at(-1), h = avg(c.map(r => r.h).filter(v => v != null));
+      pts.push([Math.round(x(z)), moved && z.t > last.t ? Math.round((z.d - last.d) / (z.t - last.t) * 100) : null, hrOf(c), h == null ? null : Math.round(h * 10)]);
+      last = z;
+    }
+    const zone = of(216).find(m => m[0] === 18 && Array.isArray(m[2]) && Array.isArray(m[6]) && m[6].every(v => v > 0));
+    return { el: Math.round(n(s[7]) / 1000), mhr: n(s[17]), cad: n(s[18]), mcad: n(s[19]), top: Math.round(n(s[125] ?? s[15]) / 10), down: n(s[23]), pw: n(s[20]), te: n(s[24]) / 10, ate: n(s[137]) / 10,
+      moved: moved ? 1 : 0, ...(zone ? { z: zone[2].map(v => Math.round(n(v) / 1000)), zb: zone[6] } : {}), mi: splits(1609.344), km: splits(1000), pts };
+  }
+
   // One FIT file in, one workout out: {id, kg, data} or {why}
   function read(bytes, unit, dateOf) {
-    const all = messages(bytes, [3, 12, 18, 26, 225, 264]), of = n => all.filter(x => x.num === n).map(x => x.m);
+    const all = messages(bytes, [3, 12, 18, 20, 21, 216, 26, 225, 264]), of = n => all.filter(x => x.num === n).map(x => x.m);
     const s = of(18)[0], sets = of(225);
     if (!s || !s[2]) return { why: 'no workout in it' };
     const start = (s[2] + EPOCH) * 1000, id = 'w-garmin-' + s[2], name = words(of(12)[0]?.[3]).slice(0, 80);
@@ -112,7 +154,7 @@ Bench dip w 30:0|Dip w 30:2|Dip w 30:40|Overhead triceps extension m 30:5|Skull 
       if (!by.size) return { why: 'no sets with reps in it' };
       return { id, missed, kg, data: { name: words(of(26)[0]?.[8]).slice(0, 80) || name || 'Strength', date: dateOf(start), start, end: start + (s[7] ?? s[8] ?? 0), unit, notes: '', src: 'garmin', ex: [...by.values()] } };
     }
-    return { id, kg, data: { cardio: true, name: name || SPORT[s[5]] || 'Cardio', sport: SPORT[s[5]] || name || 'Cardio', date: dateOf(start), start, time: secs, dist: (s[9] || 0) / 100, hr: s[16] || 0, cal: s[11] || 0, up: s[22] || 0, src: 'garmin' } };
+    return { id, kg, data: { cardio: true, name: name || SPORT[s[5]] || 'Cardio', sport: SPORT[s[5]] || name || 'Cardio', date: dateOf(start), start, time: secs, dist: (s[9] || 0) / 100, hr: s[16] || 0, cal: s[11] || 0, up: s[22] || 0, src: 'garmin', more: details(of, s) } };
   }
 
   async function unzip(b) {

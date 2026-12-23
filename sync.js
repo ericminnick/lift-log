@@ -25,9 +25,10 @@ const GarminSync = (() => {
   }
 
   let running = false;
+  // again(bytes) is shown, once, each workout that came in before the app kept details like splits
   // peek(bytes), if given, is shown the latest workout already here, to read the body weight in it
   // take(bytes) files one workout; progress(n, of) reports; resolves to how many were new
-  async function run(take, progress, peek) {
+  async function run(take, progress, peek, again) {
     if (running || !load().token) return null;
     running = true;
     const mine = load().token, same = () => { if (load().token !== mine) throw fail('stopped'); };
@@ -37,6 +38,7 @@ const GarminSync = (() => {
       try { list = (await (await file('index.json')).json()).files; } catch (e) { throw e.code ? e : fail('other'); }
       if (!Array.isArray(list)) throw fail('other');
       const seen = new Set(load().seen), todo = list.filter(id => /^\d+$/.test(id) && !seen.has(id));
+      if (again && !load().old) store({ old: [...seen] });
       const last = peek && !todo.length && list.filter(id => /^\d+$/.test(id)).sort((a, b) => b - a)[0];
       if (last) { const b = new Uint8Array(await (await file(`data/${last}.zip`)).arrayBuffer()); same(); await peek(b); }
       for (const [i, id] of todo.entries()) {
@@ -47,6 +49,15 @@ const GarminSync = (() => {
         if (await take(bytes)) added++;
         store({ seen: [...(load().seen || []), id] });
       }
+      const old = again ? list.filter(id => load().old.includes(id)).sort((a, b) => b - a) : [];
+      for (const [i, id] of old.entries()) {
+        same();
+        progress(i + 1, old.length, true);
+        const bytes = new Uint8Array(await (await file(`data/${id}.zip`)).arrayBuffer());
+        same();
+        await again(bytes);
+        store({ old: load().old.filter(x => x !== id) });
+      }
       store({ at: Date.now(), error: '' });
       return added;
     } catch (e) {
@@ -56,5 +67,5 @@ const GarminSync = (() => {
   }
   return { load, run, get running() { return running; },
     connect(repo, token) { store({ repo, token, error: '', at: 0, tried: 0 }); },
-    forget() { const { seen, repo } = load(); localStorage.setItem(KEY, JSON.stringify({ seen, repo })); } };
+    forget() { const { seen, repo, old } = load(); localStorage.setItem(KEY, JSON.stringify({ seen, repo, old })); } };
 })();

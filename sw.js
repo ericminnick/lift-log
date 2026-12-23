@@ -1,7 +1,7 @@
 // Keeps a full copy of the app on the device, so it opens with no signal.
 // Raise VERSION here, and APP in index.html, whenever any file changes. A new copy takes over as soon as it
 // is saved, even with another tab open; the page reloads into it once no workout is open.
-const VERSION = 'lift-log-13';
+const VERSION = 'lift-log-14';
 const FILES = ['./', 'index.html', 'garmin.js', 'sync.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png',
   ...[400, 500, 600].map(w => `fonts/barlow-latin-${w}-normal.woff2`),
   ...[600, 700].map(w => `fonts/barlow-condensed-latin-${w}-normal.woff2`)];
