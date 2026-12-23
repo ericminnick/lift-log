@@ -156,7 +156,7 @@ const PLAN=[['Push day','Bench press,Overhead press,Incline dumbbell press,Later
 const kindOf=n=>EX.find(e=>e.n===n)?.k||known().find(e=>e.n===n)?.k||'b';
 
 /* ---------- storage: everything lives on this device ---------- */
-const KEY='liftlog.data',APP=12; /* same number as VERSION in sw.js */
+const KEY='liftlog.data',APP=13; /* same number as VERSION in sw.js */
 let base=ls.get(KEY)||{},memo=null,broken=false;
 const doc=id=>base[id];
 const all=()=>memo||=Object.keys(base).filter(id=>Array.isArray(base[id]?.ex)).map(id=>({id,...base[id]}));
@@ -652,12 +652,10 @@ draw();
 navigator.storage?.persist?.().catch(()=>{});
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();canInstall=e;if(view()==='log'&&!live)refresh()});
 sync();
-/* a new version takes over at once, unless a workout is open: then it waits for the next time the app is opened */
-if('serviceWorker'in navigator){const sw=navigator.serviceWorker,had=!!sw.controller,idle=()=>!live&&!typing()&&!dlg.open&&!GarminSync.running;let mine=false;
-  sw.addEventListener('controllerchange',()=>{if(had&&mine)location.reload()});
-  sw.register('sw.js').then(r=>{
-    const go=()=>{if(had&&r.waiting&&idle()){mine=true;r.waiting.postMessage('go')}};
-    go();r.addEventListener('updatefound',()=>r.installing?.addEventListener('statechange',go));setInterval(go,3000);
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden)r.update().catch(()=>{})})}).catch(()=>{})}
+/* a new version takes over by itself; the page then reloads into it, waiting while a workout is open or something is being typed */
+if('serviceWorker'in navigator){const sw=navigator.serviceWorker,had=!!sw.controller;let fresh=false;
+  const go=()=>{if(fresh&&!live&&!typing()&&!dlg.open&&!GarminSync.running){fresh=false;location.reload()}};
+  sw.addEventListener('controllerchange',()=>{fresh=had;go()});setInterval(go,3000);
+  sw.register('sw.js').then(r=>document.addEventListener('visibilitychange',()=>{if(!document.hidden)r.update().catch(()=>{})})).catch(()=>{})}
 }
 </script></body></html>
