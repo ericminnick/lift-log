@@ -124,12 +124,23 @@ dialog::backdrop{background:#0009}
 .wk i{display:block;align-self:end;background:var(--red);border-radius:4px 4px 0 0;min-height:2px}
 .wk b{display:block;color:var(--ink)}
 .wk span{white-space:nowrap;border-top:1px solid var(--line);height:22px}
+.pex{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;border-top:1px solid var(--line);padding:10px 0 4px}
+.mus{background:none;padding:0;min-height:32px;font-weight:400;font-size:15px;line-height:1.25;color:var(--dim);text-align:left;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line)}
+.mus.pr{display:inline;color:var(--red);font-weight:600}
+.step{display:flex;align-items:center;gap:6px}.step button{width:44px;padding:0;font-size:20px}.step span{min-width:46px;text-align:center;font-variant-numeric:tabular-nums}
+.pb{grid-column:1/-1;display:flex;margin-left:-10px}
+.mw details{border-top:1px solid var(--line)}.mw details:last-child{border-bottom:1px solid var(--line)}
+.mw summary{display:grid;grid-template-columns:112px minmax(0,1fr) 66px;gap:10px;padding:8px 0}.mw summary::after{content:none}
+.mw i{display:block;height:14px;position:relative}.mw i::after{content:"";position:absolute;left:var(--g);top:-5px;bottom:-5px;border-left:2px solid var(--ink)}
+.mw b{display:block;height:100%;background:var(--red);border-radius:0 4px 4px 0}
+.mw .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.mw .from{padding:0 0 10px;display:grid;gap:4px;font-size:15px}
+.ms{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:6px 12px;align-items:center}
 .seg{display:flex;gap:4px;flex-wrap:wrap}
 .seg [aria-pressed=true]{background:var(--ink);color:var(--bg)}
 @media(min-width:720px){.stage .wrap{grid-template-columns:minmax(0,5fr) minmax(0,6fr)}.stage h1{font-size:46px}.cols{grid-template-columns:repeat(2,minmax(0,1fr));gap:40px}.meta{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}.set{grid-template-columns:44px minmax(0,1fr) 120px 100px 48px;gap:12px}}
 @media(max-width:480px){.figs .num{font-size:30px;white-space:nowrap}.exh h3{flex-basis:100%}.exh button:first-of-type{padding-left:0}header b{font-size:20px}nav a{padding:0 9px}header .wrap{gap:4px;padding-inline:12px 8px}.stage .num{font-size:46px}}
 </style></head><body>
-<header><div class="wrap"><b>Lift log</b><nav aria-label="Views"><a href="#log">Log</a><a href="#history">History</a><a href="#progress">Progress</a></nav></div></header>
+<header><div class="wrap"><b>Lift log</b><nav aria-label="Views"><a href="#log">Log</a><a href="#plan">Plan</a><a href="#history">History</a><a href="#progress">Progress</a></nav></div></header>
 <div id="note" hidden role="status"><div class="wrap"></div></div>
 <main id="main"></main>
 <dialog id="dlg" aria-label="Dialog"></dialog>

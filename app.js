@@ -30,7 +30,7 @@ const PLAN=[['Push day','Bench press,Overhead press,Incline dumbbell press,Later
 const kindOf=n=>EX.find(e=>e.n===n)?.k||known().find(e=>e.n===n)?.k||'b';
 
 /* ---------- storage: everything lives on this device ---------- */
-const KEY='liftlog.data',APP=16; /* same number as VERSION in sw.js */
+const KEY='liftlog.data',APP=17; /* same number as VERSION in sw.js */
 let base=ls.get(KEY)||{},memo=null,broken=false;
 const doc=id=>base[id];
 const all=()=>memo||=Object.keys(base).filter(id=>Array.isArray(base[id]?.ex)).map(id=>({id,...base[id]}));
@@ -188,13 +188,14 @@ function plateTxt(w,u){const p=plates(w,u);if(p.under)return`Lighter than the ${
 
 /* ---------- state ---------- */
 let canInstall=null,edit=null,rest=null,ui={ex:'',metric:'e1',find:'',open:{}};
-const view=()=>['log','history','progress'].includes(location.hash.slice(1))?location.hash.slice(1):'log';
+const view=()=>['log','plan','history','progress'].includes(location.hash.slice(1))?location.hash.slice(1):'log';
 let live=null; /* the workout object on screen */
 const newSets=(n,wk)=>{const p=lastOf(n,wk);const k=p?p.e.sets.filter(s=>s.done).length:3;return Array.from({length:Math.max(1,k)},(_,i)=>({w:null,r:null,done:false,warm:!!p?.e.sets.filter(s=>s.done)[i]?.warm}))};
-function begin(name,names){
+function begin(name,names,planned_){
   if(draft()){location.hash='log';toast('Finish or discard the workout in progress first.');return}
   const wk={name,date:ymd(),start:Date.now(),unit:conf().unit,active:true,notes:'',ex:[]};
   wk.ex=names.map(e=>({n:e.n,k:e.k,sets:newSets(e.n,wk)}));
+  if(planned_)wk.ex=names.map(e=>({n:e.n,k:e.k,sets:plannedSets(e,wk)}));
   put('w-'+uidGen(),wk);edit=null;
   if(view()!=='log')location.hash='log';draw();$('#main').scrollTop=0;
 }
@@ -207,7 +208,7 @@ function draw(){
   const v=view(),m=$('#main'),top=m.scrollTop,same=draw.v===v;draw.v=v;
   for(const a of document.querySelectorAll('nav a'))a.hash==='#'+v?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current');
   live=v==='log'?(edit||(draft()?clone(draft()):null)):null;
-  m.innerHTML=v==='log'?(live?editor():home()):v==='history'?history_():progress();
+  m.innerHTML=v==='log'?(live?editor():home()):v==='plan'?planner():v==='history'?history_():progress();
   if(live)stage();
   if(v==='progress')chart();
   if(v==='history')listHist();
@@ -221,7 +222,7 @@ function home(){
   const bk=ls.get('liftlog.backup'),since=every().filter(w=>(w.end||w.start)>(bk||0)).length;
   return`<section class="stage"><div class="wrap"><div class="row" style="display:grid;gap:14px;justify-items:start"><h1>${h.length?'Ready to lift':'Log your first lift'}</h1><p>${hero?`Heaviest barbell set last time: ${esc(hero.n)}, ${nf(hero.w)} ${u} × ${hero.r}.`:h.length?'Pick up where you left off.':'Add exercises, tick off each set, and it remembers your numbers for next time.'}</p><button class="go" data-a="empty">Start empty workout</button></div><div id="bar">${barSvg(hero?hero.w:u==='lb'?225:100,u)}</div></div></section>
 <div class="wrap body">${h.length||any?`<section class="figs${any?' four':''}" aria-label="This week"><div><span class="num">${n}</span><span>${n===1?'workout':'workouts'} this week</span></div><div><span class="num">${wk.reduce((a,w)=>a+nsets(w),0)+rw.reduce((a,w)=>a+(w.sets||0),0)}</span><span>working sets</span></div><div><span class="num">${nf(Math.round(wk.reduce((a,w)=>a+vol(w,u),0)))}</span><span>${u} lifted</span></div>${any?`<div><span class="num">${d2(rw.reduce((a,w)=>a+far(w.dist),0))}</span><span>${DU()==='mi'?'miles':'km'} covered</span></div>`:''}</section>`:''}
-<div class="cols">${rep.length?`<section><h2>Repeat a workout</h2><p class="dim" style="margin-bottom:10px">Same exercises, with a suggested weight for each lift.</p><div class="list">${rep.map(w=>`<div class="pick"><div><strong>${esc(w.name)}</strong><span>${ago(w.date)}. ${esc(w.ex.map(e=>e.n).join(', '))}</span></div><button data-a="repeat" data-id="${esc(w.id)}" aria-label="Repeat ${esc(w.name)}">Start</button></div>`).join('')}</div></section>`:''}
+<div class="cols">${program().days.some(d=>d.ex.length)?`<section><h2>Your plan</h2><p class="dim" style="margin-bottom:10px">Workouts from the Plan tab, with a suggested weight for each lift.</p><div class="list">${program().days.filter(d=>d.ex.length).map(d=>`<div class="pick"><div><strong>${esc(d.n)}</strong><span>${esc(d.ex.map(e=>e.n).join(', '))}</span></div><button data-a="pstart" data-id="${esc(d.id)}" aria-label="Start ${esc(d.n)}">Start</button></div>`).join('')}</div></section>`:''}${rep.length?`<section><h2>Repeat a workout</h2><p class="dim" style="margin-bottom:10px">Same exercises, with a suggested weight for each lift.</p><div class="list">${rep.map(w=>`<div class="pick"><div><strong>${esc(w.name)}</strong><span>${ago(w.date)}. ${esc(w.ex.map(e=>e.n).join(', '))}</span></div><button data-a="repeat" data-id="${esc(w.id)}" aria-label="Repeat ${esc(w.name)}">Start</button></div>`).join('')}</div></section>`:''}
 <section><h2>Start from a template</h2><p class="dim" style="margin-bottom:10px">Change anything once you’re in.</p><div class="list">${PLAN.map(([n,x],i)=>`<div class="pick"><div><strong>${n}</strong><span>${x.split(',').join(', ')}</span></div><button data-a="plan" data-i="${i}" aria-label="Start ${n}">Start</button></div>`).join('')}</div></section>
 <section><h2 style="margin-bottom:10px">Settings</h2><div class="row"><label class="fld" style="flex:1">Weight unit<select id="unit" data-c="unit"><option value="lb"${u==='lb'?' selected':''}>Pounds (lb)</option><option value="kg"${u==='kg'?' selected':''}>Kilograms (kg)</option></select></label><label class="fld" style="flex:1">Rest timer<select id="restlen" data-c="rest">${[0,60,90,120,180,240,300].map(s=>`<option value="${s}"${conf().rest===s?' selected':''}>${s?s/60+' min':'Off'}</option>`).join('')}</select></label></div><label class="fld" style="margin-top:12px">Body weight (${u})<input id="bw" data-c="bw" inputmode="decimal" autocomplete="off" value="${conf().bw?r1(conv(conf().bw,'kg',u)):''}" style="color:var(--ink)"></label><p class="dim" style="font-size:15px;margin-top:6px">For assisted pull-ups and dips. ${conf().bwG?.kg?'It follows the weight in your Garmin profile, which comes with each watch workout.':'It fills in by itself from your next watch workout, if Garmin has it.'}</p><p style="margin-top:12px"><button data-a="old">Log a past workout</button></p></section>
 <section id="garmin">${garminBox()}</section>
@@ -344,6 +345,89 @@ ${w.more||w.sport==='Strength'?'':lift?'<p class="dim">Heart rate and more are a
   box.onkeydown=e=>{const d={ArrowLeft:-1,ArrowRight:1}[e.key];if(d){e.preventDefault();show(at+d)}};
   new ResizeObserver(()=>{if(box.clientWidth&&box.clientWidth!==W){W=box.clientWidth;paint()}}).observe(box);W=box.clientWidth;if(W)paint()}
 
+/* ---------- planning: workouts to repeat each week, and the muscles they train between them ----------
+   program:{days:[{id,n:name,t:times a week,ex:[{n,k,s:working sets}]}],m:[[exercise,[main muscles],[helping muscles]]]} */
+const MUSCLES=['Chest','Front shoulders','Side shoulders','Rear shoulders','Upper back','Lats','Lower back','Biceps','Triceps','Forearms','Abs','Quads','Hamstrings','Glutes','Calves'];
+/* the first line that fits an exercise's name says what it trains: main muscles, then the ones that help */
+const TRAINS=[
+[/leg curl|hamstring curl|nordic/,'Hamstrings'],[/leg ext/,'Quads'],[/calf|calves/,'Calves'],
+[/romanian|\brdl\b|stiff|straight.leg deadlift|good morning/,'Hamstrings,Glutes','Lower back'],
+[/deadlift/,'Hamstrings,Glutes,Lower back','Quads,Upper back,Forearms'],
+[/hip thrust|glute|hip raise|hip abduct/,'Glutes','Hamstrings'],
+[/swing/,'Glutes,Hamstrings','Lower back'],[/hyperext|back ext/,'Lower back','Glutes,Hamstrings'],
+[/leg press/,'Quads','Glutes'],[/lunge|split squat|step.?up/,'Quads,Glutes','Hamstrings'],[/squat/,'Quads,Glutes','Lower back'],
+[/clean|snatch/,'Quads,Glutes,Upper back','Hamstrings,Front shoulders'],
+[/close.grip bench/,'Triceps,Chest','Front shoulders'],
+[/triceps|skull|push.?down|overhead ext/,'Triceps'],
+[/bench dip/,'Triceps','Chest,Front shoulders'],[/\bdips?\b/,'Chest,Triceps','Front shoulders'],
+[/overhead press|push press|shoulder press|military|arnold/,'Front shoulders','Side shoulders,Triceps'],
+[/rear delt|reverse fly|reverse pec/,'Rear shoulders','Upper back'],[/face pull/,'Rear shoulders,Upper back'],
+[/lateral raise|side raise/,'Side shoulders'],[/front raise/,'Front shoulders'],
+[/upright row/,'Side shoulders','Upper back,Biceps'],[/shrug/,'Upper back','Forearms'],
+[/bench press|chest press|floor press|push.?up|(incline|decline|dumbbell|machine) (dumbbell |barbell |machine )?press/,'Chest','Triceps,Front shoulders'],[/fly|crossover|\bpec\b/,'Chest','Front shoulders'],
+[/pullover|straight.arm/,'Lats'],[/pull.?down|pull.?up|chin.?up/,'Lats','Biceps,Upper back'],
+[/\brows?\b/,'Upper back,Lats','Biceps,Rear shoulders'],
+[/hammer curl|reverse curl/,'Biceps,Forearms'],[/wrist|forearm|farmer|carry|\bgrip\b/,'Forearms'],
+[/plank|crunch|leg raise|knee raise|sit.?up|ab wheel|\babs?\b|roll.?out|russian|chop|\bcore\b/,'Abs'],[/curl/,'Biceps','Forearms']];
+const program=()=>doc('program')||{days:[],m:[]};
+const setProgram=p=>put('program',p);
+/* {main,help}, or null when the name says nothing and the person has not said either */
+function trains(n){const own=program().m.find(x=>x[0]===n);if(own)return{main:own[1],help:own[2]};
+  const l=TRAINS.find(x=>x[0].test(n.toLowerCase()));return l?{main:l[1].split(','),help:l[2]?l[2].split(','):[]}:null}
+const andList=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a.at(-1);
+const trainsTxt=n=>{const t=trains(n);return t?[t.main.join(', '),t.help.length?`helped by ${andList(t.help).toLowerCase()}`:''].filter(Boolean).join(', ')||'Not counted for any muscle':'Muscles not set yet'};
+/* list: [{n,s:sets,x:times,from}]. A set counts 1 for a main muscle and a half for one that helps */
+function tally(list){const by=new Map(MUSCLES.map(m=>[m,{sets:0,from:[]}])),odd=new Set;
+  for(const{n,s,x,from}of list){const t=trains(n);if(!t){odd.add(n);continue}
+    for(const[ms,f]of[[t.main,1],[t.help,.5]])for(const m of ms){const b=by.get(m);if(b&&s*x){b.sets+=s*x*f;b.from.push({n,from,sets:s*x*f,half:f<1})}}}
+  return{by,odd:[...odd]}}
+const GOAL=10;
+const planned=()=>program().days.filter(d=>d.t).flatMap(d=>d.ex.map(e=>({n:e.n,s:e.s,x:d.t,from:d.n})));
+const doneList=()=>{const a=new Date;a.setDate(a.getDate()-6);return past().filter(w=>w.date>=ymd(a)&&w.date<=ymd()).flatMap(w=>w.ex.map(e=>({n:e.n,s:e.sets.filter(good).length,x:1,from:`${w.name}, ${ago(w.date)}`})).filter(e=>e.s))};
+const daySets=d=>d.ex.reduce((a,e)=>a+e.s,0),times=t=>t?t===1?'once a week':t===2?'twice a week':`${t} times a week`:'not in the week';
+function planner(){
+  const P=program(),done=ui.pv==='done',list=done?doneList():planned(),{by,odd}=tally(list),mx=Math.max(GOAL*1.5,...[...by.values()].map(b=>b.sets)),none=MUSCLES.filter(m=>!by.get(m).sets),low=MUSCLES.filter(m=>by.get(m).sets&&by.get(m).sets<GOAL);
+  return`<div class="wrap body"><h1>Plan</h1>
+<section><h2>Your workouts</h2><p class="dim" style="margin-bottom:10px">Build the workouts you repeat, and set how often you do each in a week.</p>
+${P.days.length?`<div class="list">${P.days.map(d=>`<details class="day" data-id="${esc(d.id)}"${ui.open[d.id]?' open':''}><summary><div><strong>${esc(d.n)}</strong><span class="dim">${d.ex.length} ${d.ex.length===1?'exercise':'exercises'}, ${sets2(daySets(d))}, ${times(d.t)}</span></div></summary><div class="exs">
+<div class="meta"><label>Workout name<input data-p="name" value="${esc(d.n)}" maxlength="80" autocomplete="off"></label><label>Times a week<select data-p="times" style="color:var(--ink)">${[0,1,2,3,4,5,6,7].map(t=>`<option value="${t}"${t===d.t?' selected':''}>${t||'Not in the week'}</option>`).join('')}</select></label></div>
+${d.ex.map((e,i)=>`<div class="pex" data-e="${i}"><div class="pt"><strong>${esc(e.n)}</strong><button class="mus${trains(e.n)?'':' pr'}" data-a="muscles" data-n="${esc(e.n)}" aria-label="Change the muscles for ${esc(e.n)}">${esc(trainsTxt(e.n))}</button></div><div class="step"><button data-a="pless" aria-label="One set fewer of ${esc(e.n)}"${e.s<2?' disabled':''}>−</button><span>${sets2(e.s)}</span><button data-a="pmore" aria-label="One more set of ${esc(e.n)}"${e.s>19?' disabled':''}>+</button></div><div class="pb">${i?`<button class="txt" data-a="pup" aria-label="Move ${esc(e.n)} up">Move up</button>`:''}<button class="txt" data-a="prm" aria-label="Remove ${esc(e.n)}">Remove</button></div></div>`).join('')||'<p class="dim">No exercises yet.</p>'}
+<div class="row"><button data-a="padd"${d.ex.length?'':' class="go"'}>Add exercise</button>${d.ex.length?'<button class="go" data-a="pstart">Start workout</button>':''}<button class="txt" data-a="pdel">Delete</button></div></div></details>`).join('')}</div>`:'<p style="margin-bottom:4px">Nothing planned yet. Make a workout from scratch, or copy one you have already done.</p>'}
+<div class="row" style="margin-top:14px"><button data-a="pnew"${P.days.length?'':' class="go"'}>New workout</button><button data-a="pcopy">Copy a workout</button></div></section>
+<section id="muscles"><h2>Muscles worked</h2><div class="seg" role="group" aria-label="Which sets to count" style="margin:10px 0">${[['','Planned week'],['done','Done, last 7 days']].map(([v,t])=>`<button data-a="pview" data-m="${v}" aria-pressed="${(ui.pv||'')===v}">${t}</button>`).join('')}</div>
+${list.length?`${odd.length?`<p style="margin-bottom:8px">Not counted until you say what they train: ${odd.map(n=>`<button class="mus pr" data-a="muscles" data-n="${esc(n)}">${esc(n)}</button>`).join(', ')}.</p>`:''}
+<p style="margin-bottom:12px">${none.length===MUSCLES.length?'No muscles counted yet.':none.length?`<strong>Not worked:</strong> ${andList(none).toLowerCase()}.`:'Every muscle gets some work.'}${low.length?` <strong>Under ${GOAL} sets:</strong> ${andList(low).toLowerCase()}.`:''}</p>
+<div class="mw">${MUSCLES.map(m=>{const b=by.get(m);return`<details data-id="m-${m.replace(' ','-')}"${ui.open['m-'+m.replace(' ','-')]?' open':''}><summary><span>${m}</span><i style="--g:${GOAL/mx*100}%"><b style="width:${b.sets/mx*100}%"></b></i><span class="v">${b.sets?sets2(r1(b.sets)):'None'}</span></summary><div class="from">${b.from.map(f=>`<p>${esc(f.n)} <span class="dim">${esc(f.from)}: ${sets2(r1(f.sets))}${f.half?', helping':''}</span></p>`).join('')||`<p class="dim">Nothing ${done?'in the last 7 days':'in your plan'} trains this.</p>`}</div></details>`}).join('')}</div>
+<p class="dim" style="font-size:15px;margin-top:10px">Working sets in a week. A set counts as one for the main muscle and a half for a muscle that helps. The line marks ${GOAL} sets, a common weekly aim for building muscle. Tap a muscle to see where its sets come from.</p>`
+  :`<p class="dim">${done?'No lifts in the last 7 days.':'Add exercises to a workout, and the weekly sets for each muscle show up here.'}</p>`}</section></div>`}
+/* what one exercise trains, set by hand */
+function chooseMuscles(n){const t=trains(n)||{main:[],help:[]},own=program().m.some(x=>x[0]===n);
+  dlg.innerHTML=`<div class="dlg"><h2>${esc(n)}</h2><p class="dim">What does it train? This is used everywhere the exercise appears.</p><div class="ms">${MUSCLES.map((m,i)=>`<label for="ms${i}">${m}</label><select id="ms${i}">${[['','No'],['main','Main muscle'],['help','Helps']].map(([v,x])=>`<option value="${v}"${(t.main.includes(m)?'main':t.help.includes(m)?'help':'')===v?' selected':''}>${x}</option>`).join('')}</select>`).join('')}</div><div class="row"><button class="go" data-x="save">Save</button>${own?'<button data-x="reset">Use the usual ones</button>':''}<button class="txt" data-x="no">Cancel</button></div></div>`;
+  dlg.onclick=e=>{const x=e.target===dlg?'no':e.target.closest('[data-x]')?.dataset.x;if(!x)return;
+    if(x!=='no'){const of=v=>MUSCLES.filter((_,i)=>$('#ms'+i).value===v),P=clone(program());P.m=P.m.filter(y=>y[0]!==n);if(x==='save')P.m.push([n,of('main'),of('help')]);setProgram(P)}
+    dlg.close();draw()};
+  dlg.showModal()}
+/* workouts to copy into the plan: the latest of each name already done, then the templates */
+function chooseCopy(){const seen=new Set,L=[...past().filter(w=>w.ex.length&&!seen.has(w.name)&&seen.add(w.name)).slice(0,20).map(w=>({n:w.name,t:ago(w.date),ex:w.ex.map(e=>({n:e.n,k:e.k,s:e.sets.filter(good).length||e.sets.length||1}))})),
+    ...PLAN.map(([n,x])=>({n,t:'Template',ex:x.split(',').map(n=>({n,k:kindOf(n),s:3}))}))];
+  dlg.innerHTML=`<div class="dlg"><div class="row sp"><h2>Copy a workout</h2><button data-x>Close</button></div><div id="exlist" class="list">${L.map((w,i)=>`<button data-i="${i}"><div><strong>${esc(w.n)}</strong><br><span>${esc(w.ex.map(e=>e.n).join(', '))}</span></div><span>${w.t}</span></button>`).join('')}</div></div>`;
+  dlg.onclick=e=>{const b=e.target.closest('[data-i]');if(b){dlg.close();const w=L[b.dataset.i];addDay(w.n,w.ex)}else if(e.target===dlg||e.target.closest('[data-x]'))dlg.close()};dlg.showModal()}
+/* the same exercise twice in one workout becomes one line */
+function addDay(n,ex){const P=clone(program()),id='p-'+uidGen(),by=new Map;for(const e of ex){const o=by.get(e.n);if(o)o.s=Math.min(20,o.s+e.s);else by.set(e.n,{n:e.n,k:e.k,s:Math.min(20,e.s)})}
+  P.days.push({id,n,t:1,ex:[...by.values()]});setProgram(P);ui.open[id]=true;draw();document.querySelector(`.day[data-id="${id}"]`)?.scrollIntoView({block:'start'})}
+/* change one planned workout, then put the focus back where it was */
+function editDay(b,change){const el=b.closest('.day'),id=el?.dataset.id,i=+b.closest('.pex')?.dataset.e,P=clone(program()),d=P.days.find(d=>d.id===id);if(!d)return;change(d,i,P);setProgram(P);draw();
+  const a=b.dataset.a;if(a==='pless'||a==='pmore')document.querySelector(`.day[data-id="${id}"] .pex[data-e="${i}"] [data-a="${a}"]`)?.focus({preventScroll:true})}
+/* sets for a planned lift: laid out like last time, warm-ups included, with the planned number of working sets */
+function plannedSets(e,wk){const L=newSets(e.n,wk);let n=L.filter(s=>!s.warm).length;for(let i=L.length-1;i>=0&&n>e.s;i--)if(!L[i].warm){L.splice(i,1);n--}while(n++<e.s)L.push({w:null,r:null,done:false,warm:false});return L}
+/* a plan from a backup file, rebuilt from the fields the app knows */
+function cleanProgram(p){if(!p||typeof p!=='object')return null;const mus=a=>Array.isArray(a)?MUSCLES.filter(m=>a.includes(m)):[],int=(x,lo,hi,no)=>Number.isInteger(x)?Math.min(hi,Math.max(lo,x)):no;
+  const days=(Array.isArray(p.days)?p.days:[]).filter(d=>typeof d?.id==='string'&&okId(d.id)&&typeof d.n==='string'&&Array.isArray(d.ex)).slice(0,50).map(d=>({id:d.id,n:d.n.slice(0,80),t:int(d.t,0,7,1),ex:d.ex.filter(e=>typeof e?.n==='string'&&has(KIND,e.k)).slice(0,60).map(e=>({n:e.n.slice(0,60),k:e.k,s:int(e.s,1,20,3)}))}));
+  const m=(Array.isArray(p.m)?p.m:[]).filter(x=>Array.isArray(x)&&typeof x[0]==='string').slice(0,500).map(x=>{const main=mus(x[1]);return[x[0].slice(0,60),main,mus(x[2]).filter(y=>!main.includes(y))]});
+  return days.length||m.length?{days,m}:null}
+/* workouts in the file replace the same ones here; others here stay */
+function mergeProgram(p){const P=clone(program()),ids=new Set(p.days.map(d=>d.id)),ns=new Set(p.m.map(x=>x[0]));return{days:[...P.days.map(d=>ids.has(d.id)?p.days.find(x=>x.id===d.id):d),...p.days.filter(d=>!P.days.some(x=>x.id===d.id))],m:[...P.m.filter(x=>!ns.has(x[0])),...p.m]}}
+
 function history_(){return`<div class="wrap body"><div class="row sp"><h1>History</h1><div class="row"><button data-a="csv" hidden id="csv">Download lifts (CSV)</button><button data-a="old">Log a past workout</button></div></div>${every().length?`<label class="fld">Search by workout, exercise or note<input id="find" type="search" value="${esc(ui.find)}" style="color:var(--ink)"></label>`:''}<div id="hist"></div></div>`}
 let shown=60;
 function listHist(){
@@ -409,13 +493,14 @@ function chart(){
 /* ---------- dialogs, toast, timer ---------- */
 const dlg=$('#dlg');
 function ask(title,text,btns){dlg.innerHTML=`<div class="dlg"><h2>${esc(title)}</h2><p>${esc(text)}</p><div class="row">${btns.map((b,i)=>`<button data-b="${i}" class="${b[2]||''}">${esc(b[0])}</button>`).join('')}</div></div>`;dlg.onclick=e=>{const b=e.target.closest('[data-b]');if(b){dlg.close();btns[b.dataset.b][1]?.()}else if(e.target===dlg)dlg.close()};dlg.showModal()}
-function chooseEx(at){const sw=at!=null;
+function chooseEx(at,into){const sw=at!=null;
   dlg.innerHTML=`<div class="dlg"><div class="row sp"><h2>${sw?'Change '+esc(live.ex[at].n)+' to':'Add exercise'}</h2><button data-x>Close</button></div><input id="exq" type="search" placeholder="Search or type a new one" aria-label="Search exercises" maxlength="60" autocomplete="off"><div id="exlist" class="list"></div></div>`;
   const fill=()=>{const t=$('#exq').value.trim(),l=t.toLowerCase(),kn=known(),L=[...kn,...EX.filter(e=>!kn.some(k=>k.n===e.n))].filter(e=>(e.n+' '+(EX.find(x=>x.n===e.n)?.g||'')+' '+KIND[e.k]).toLowerCase().includes(l));
     $('#exlist').innerHTML=L.map(e=>`<button data-n="${esc(e.n)}" data-k="${esc(e.k)}">${esc(e.n)}<span>${e.g==='Used before'?'Used before':e.g+', '+KIND[e.k].toLowerCase()}</span></button>`).join('')+(t&&!L.some(e=>e.n.toLowerCase()===l)?Object.entries(KIND).map(([k,n])=>`<button data-n="${esc(t)}" data-k="${k}">Create “${esc(t)}”<span>${n}</span></button>`).join(''):'')};
   $('#exq').oninput=fill;fill();
   dlg.onclick=e=>{const b=e.target.closest('[data-n]');if(b){const x={n:b.dataset.n,k:b.dataset.k};
     if(sw){const o=live.ex[at];const learn=o.g&&!/^(65534|x):/.test(o.g);if(learn)put('settings',{...conf(),alias:{...conf().alias,[o.g]:x}});Object.assign(o,x);save();dlg.close();draw();if(learn)toast(`Future Garmin imports will call this ${x.n}.`);return}
+    if(into){dlg.close();into(x);return}
     x.sets=newSets(x.n,live);live.ex.push(x);save();dlg.close();draw();document.querySelector('.ex:last-of-type')?.scrollIntoView({block:'center'})}else if(e.target===dlg||e.target.closest('[data-x]'))dlg.close()};
   dlg.showModal()}
 function toast(t,undo){const el=$('#toast');el.innerHTML=`<span></span>${undo?'<button>Undo</button>':''}`;el.firstChild.textContent=t;if(undo)el.lastChild.onclick=()=>{el.hidden=true;undo()};else el.style.paddingRight='16px';el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,undo?8000:5000)}
@@ -457,6 +542,12 @@ main.addEventListener('click',ev=>{
     unite(){const old=doc(id),g=twin({id,...old});if(!g)return;const gw=base[g],{apart,...w}=old;delete base[g];put(id,{...w,watch:{id:g,data:gw}});draw();toast(`Joined with the watch’s ${fmtD(gw.date,{month:'short',day:'numeric'})} workout. It counts once.`,()=>{base[g]=gw;put(id,old);draw()})},
     split(){const{watch,...w}=doc(id),old=doc(id);base[watch.id]=watch.data;put(id,{...w,apart:watch.id});draw();toast('Now two workouts, and both count.',()=>{delete base[watch.id];put(id,old);draw()})},
     del(){const old=doc(id);put(id,null);draw();toast('Workout deleted.',()=>{put(id,old);draw()})},
+    pnew(){addDay('Workout '+(program().days.length+1),[])},pcopy(){chooseCopy()},pview(){ui.pv=b.dataset.m;draw()},muscles(){chooseMuscles(b.dataset.n)},
+    pstart(){const d=program().days.find(d=>d.id===id);if(d)begin(d.n,d.ex,true)},
+    pless(){editDay(b,(d,i)=>d.ex[i].s=Math.max(1,d.ex[i].s-1))},pmore(){editDay(b,(d,i)=>d.ex[i].s=Math.min(20,d.ex[i].s+1))},pup(){editDay(b,(d,i)=>d.ex.splice(i-1,0,d.ex.splice(i,1)[0]))},
+    prm(){const old=clone(program());let n='';editDay(b,(d,i)=>n=d.ex.splice(i,1)[0].n);toast(`${n} removed.`,()=>{setProgram(old);draw()})},
+    pdel(){const old=clone(program());editDay(b,(d,i,P)=>P.days=P.days.filter(x=>x!==d));toast('Planned workout deleted.',()=>{setProgram(old);draw()})},
+    padd(){chooseEx(null,x=>{if(program().days.find(d=>d.id===id)?.ex.some(e=>e.n===x.n)){toast(`${x.n} is already in this workout.`);return}editDay(b,d=>d.ex.push({...x,s:3}));if(!trains(x.n))chooseMuscles(x.n)})},
     addex(){chooseEx()},swap(){chooseEx(i)},
     up(){live.ex.splice(i-1,0,live.ex.splice(i,1)[0]);save();draw()},
     rmex(){const g=live.ex.splice(i,1)[0],on=live.id;save();draw();toast(`${g.n} removed.`,()=>{if(live?.id===on){live.ex.splice(i,0,g);save();draw()}})},
@@ -486,7 +577,7 @@ main.addEventListener('input',ev=>{const t=ev.target,f=t.dataset.f;
   if(f==='w'||f==='r'){const i=+t.closest('.ex').dataset.i,j=+t.closest('.set').dataset.j,s=live.ex[i].sets[j];let v=val(t.value);if(f==='r'&&v!=null)v=Math.round(v);s[f]=v;if(s.done&&!(s.r>0))s.done=false;save();redrawEx(i)}
   else if(f==='date'){if(t.value&&t.value<=ymd()){live.date=t.value;save();stage()}}
   else{live[f]=t.value;save()}});
-main.addEventListener('change',ev=>{const t=ev.target,c=t.dataset.c;if(t.id==='file'){const f=[...t.files];t.value='';if(f.length)restore(f);return}if(!c)return;
+main.addEventListener('change',ev=>{const t=ev.target,c=t.dataset.c;if(t.dataset.p){editDay(t,d=>{if(t.dataset.p==='times')d.t=+t.value;else d.n=t.value.trim()||'Workout'});return}if(t.id==='file'){const f=[...t.files];t.value='';if(f.length)restore(f);return}if(!c)return;
   if(c==='bw'){const v=val(t.value),kg=v?conv(v,conf().unit,'kg'):0;if(v&&!okBody(kg)){toast('That does not look like a body weight.');draw();return}put('settings',{...conf(),bw:kg,bwAt:Date.now()});draw();return}
   if(c==='pex')ui.ex=t.value;else put('settings',{...conf(),[c]:c==='rest'?+t.value:t.value});draw()});
 main.addEventListener('toggle',e=>{const id=e.target.dataset?.id;if(!id)return;ui.open[id]=e.target.open;const el=$('.act',e.target);const w=doc(id),g=w?.watch?.data||w;if(el&&e.target.open&&!el.firstChild&&g)activity(g,el)},true);
@@ -530,13 +621,13 @@ const okC=w=>w?.cardio===true&&typeof w.name==='string'&&typeof w.sport==='strin
 /* the details of an activity from a file: numbers and lists of numbers, nothing else */
 const numbers=(x,deep=0)=>Array.isArray(x)?x.slice(0,300).map(v=>numbers(v,deep+1)):x&&typeof x==='object'&&!deep?Object.fromEntries(Object.entries(x).filter(([k])=>/^[a-z]{1,5}$/.test(k)).map(([k,v])=>[k,numbers(v,1)])):typeof x==='number'&&Number.isFinite(x)?x:null;
 /* everything that comes in, from a file or from sync, is rebuilt here from the fields the app knows. Anything else is dropped */
-const okId=id=>/^[\w-]{3,80}$/.test(id)&&id!=='__proto__';
+const okId=id=>typeof id==='string'&&/^[\w-]{3,80}$/.test(id)&&id!=='__proto__';
 const clean=w=>{
   if(okC(w))return{cardio:true,name:w.name.slice(0,80),sport:w.sport.slice(0,60),date:w.date,start:num(w.start),time:num(w.time),dist:num(w.dist),hr:num(w.hr),cal:num(w.cal),up:num(w.up),...(w.sets?{sets:num(w.sets)}:{}),...(w.reps?{reps:num(w.reps)}:{}),...(w.csv?{csv:true}:{}),...(w.more?{more:numbers(w.more)}:{}),src:'garmin'};
   if(okW(w))return{name:w.name.slice(0,80),date:w.date,start:num(w.start),...(w.end?{end:num(w.end)}:{}),unit:w.unit,notes:String(w.notes||'').slice(0,2000),...(okBody(w.bw)?{bw:w.bw}:{}),...(w.active?{active:true}:{}),...(has(STYLE,w.style)?{style:w.style}:{}),...(w.src==='garmin'?{src:'garmin',time:num(w.time),hr:num(w.hr),cal:num(w.cal),...(w.more?{more:numbers(w.more)}:{})}:{}),ex:w.ex.slice(0,200).map(e=>({n:e.n.slice(0,60),k:e.k,...(/^\w+:\w+$/.test(e.g)?{g:e.g}:{}),sets:e.sets.slice(0,200).map(s=>({w:s.w??null,r:s.r??null,done:!!s.done,warm:!!s.warm}))}))}};
 const cleanAlias=a=>{const o=Object.entries(a&&typeof a==='object'?a:{}).filter(([g,x])=>/^\w+:\w+$/.test(g)&&typeof x?.n==='string'&&has(KIND,x.k)).slice(0,500).map(([g,x])=>[g,{n:x.n.slice(0,60),k:x.k}]);return o.length?Object.fromEntries(o):null};
 async function restore(files){
-  const add={},bad=[],gone=new Set;let missed=0,alias=null,bw=0;const weighed=[];let miles=false,kept=0;
+  const add={},bad=[],gone=new Set;let missed=0,alias=null,bw=0;const weighed=[];let miles=false,kept=0,prog=null;
   const take=(id,w)=>{const c=okId(id)&&clean(w);if(!c)return;add[id]=c;if(c.src==='garmin')return;
     const x=okId(w.watch?.id)&&clean(w.watch.data);if(x?.src==='garmin')c.watch={id:w.watch.id,data:x};else if(okId(w.apart))c.apart=w.apart};
   const fit=(b,name)=>{const g=Garmin.read(b,conf().unit,t=>ymd(new Date(t)));if(g.why){bad.push(`${name}: ${g.why}`);return}
@@ -548,7 +639,7 @@ async function restore(files){
       if(z.length===1)fit(z[0],f.name);
       else{const had=bad.length;let no=0;for(const x of z)try{fit(x,f.name)}catch{no++}no+=bad.length-had;bad.length=had;if(no)bad.push(`${f.name}: ${no} files inside with no workout`)}}
     else if(Garmin.isFit(b))fit(b,f.name);
-    else{const t=new TextDecoder().decode(b);let d;if(t.trim().startsWith('{')){d=JSON.parse(t);if(d.app!=='lift-log')throw 0;d=d.data;alias=cleanAlias(d?.settings?.alias);bw=d?.settings?.bw}else if(/^\uFEFF?"?Activity Type"?,/.test(t)){d=fromGarminList(t);miles=true}else d=fromCsv(t);for(const[id,w]of Object.entries(d||{}))take(id,w)}
+    else{const t=new TextDecoder().decode(b);let d;if(t.trim().startsWith('{')){d=JSON.parse(t);if(d.app!=='lift-log')throw 0;d=d.data;alias=cleanAlias(d?.settings?.alias);bw=d?.settings?.bw;prog=cleanProgram(d?.program)}else if(/^\uFEFF?"?Activity Type"?,/.test(t)){d=fromGarminList(t);miles=true}else d=fromCsv(t);for(const[id,w]of Object.entries(d||{}))take(id,w)}
   }catch{bad.push(`${f.name}: not a file Lift log can read`)}}
   /* the list and a workout's own file can describe the same activity: the file, which has more in it, wins */
   for(const[id,w]of Object.entries(add)){if(w.src!=='garmin')continue;
@@ -556,14 +647,16 @@ async function restore(files){
       if(w.csv&&!x.csv){delete add[id];kept++;break}
       if(!w.csv&&x.csv){delete add[o];gone.add(o)}}}
   if(kept)bad.push(`${kept} already here in more detail`);
-  const n=Object.keys(add).length;if(!n){ask('Nothing to bring in',bad.join('. ')||'No workouts found.',[['OK',null,'go']]);return}
+  const n=Object.keys(add).length;if(!n&&prog){const old=clone(program());ask('Bring in your plan?','Planned workouts in the file replace the same ones here.',[['Bring it in',()=>{setProgram(mergeProgram(prog));location.hash='plan';draw();toast('Plan added.',()=>{setProgram(old);draw()})},'go'],['Cancel',null]]);return}
+  if(!n){ask('Nothing to bring in',bad.join('. ')||'No workouts found.',[['OK',null,'go']]);return}
   const same=Object.keys(add).filter(id=>base[id]).length,before=clone(base);
   const twice=Object.entries(add).filter(([id,w])=>w.src==='garmin'&&(w.ex||w.sport==='Strength')&&past().some(p=>p.date===w.date&&p.id!==id&&p.src!=='garmin')).map(([,w])=>fmtD(w.date,{month:'short',day:'numeric'}));
   const why=[same?`${same} of them ${same===1?'is':'are'} already here and will be replaced by the copy in the file, including any changes you made.`:'They will be added to what is already here.',
+    prog?.days.length?'Your planned workouts come in too.':'',
     twice.length?`You already logged lifts by hand on ${[...new Set(twice)].join(', ')}. If it is the same workout, the two are joined, your own sets are kept and it counts once.`:'',
     miles?`Distances are read as ${DU()==='mi'?'miles':'kilometres'}, to match your weight unit.`:'',
     missed?`${missed} watch ${missed===1?'set':'sets'} had no reps recorded and will be left out.`:'',bad.length?`Skipped ${bad.join('. ')}.`:''].filter(Boolean).join(' ');
-  ask(`Bring in ${n} ${n===1?'workout':'workouts'}?`,why,[['Bring them in',()=>{for(const o of gone)delete base[o];for(const id in add){const o=base[id];if(o?.watch&&!add[id].watch&&!add[id].apart)add[id].watch=o.watch}Object.assign(base,add);if(alias&&!conf().alias)base.settings={...conf(),alias};if(okBody(bw)&&!conf().bw)base.settings={...conf(),bw};commit();weighed.forEach(body);pair();ui.open=n===1?{[Object.keys(add)[0]]:true}:{};location.hash='history';draw();toast(`${n} ${n===1?'workout':'workouts'} added.`,()=>{base=before;commit();draw()})},'go'],['Cancel',null]])}
+  ask(`Bring in ${n} ${n===1?'workout':'workouts'}?`,why,[['Bring them in',()=>{for(const o of gone)delete base[o];for(const id in add){const o=base[id];if(o?.watch&&!add[id].watch&&!add[id].apart)add[id].watch=o.watch}Object.assign(base,add);if(prog)base.program=mergeProgram(prog);if(alias&&!conf().alias)base.settings={...conf(),alias};if(okBody(bw)&&!conf().bw)base.settings={...conf(),bw};commit();weighed.forEach(body);pair();ui.open=n===1?{[Object.keys(add)[0]]:true}:{};location.hash='history';draw();toast(`${n} ${n===1?'workout':'workouts'} added.`,()=>{base=before;commit();draw()})},'go'],['Cancel',null]])}
 
 /* ---------- go ---------- */
 const was=ls.get('liftlog.view');
