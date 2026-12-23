@@ -1,6 +1,6 @@
 // Keeps a full copy of the app on the device, so it opens with no signal.
 // Raise VERSION whenever any file changes; the new copy is used the next time the app is opened.
-const VERSION = 'lift-log-9';
+const VERSION = 'lift-log-11';
 const FILES = ['./', 'index.html', 'garmin.js', 'sync.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png',
   ...[400, 500, 600].map(w => `fonts/barlow-latin-${w}-normal.woff2`),
   ...[600, 700].map(w => `fonts/barlow-condensed-latin-${w}-normal.woff2`)];

@@ -143,10 +143,10 @@ const val=v=>{const t=String(v??'').trim().replace(',','.');if(t==='')return nul
 const ls={get(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 
 /* ---------- exercises ---------- */
-const KIND={b:'Barbell',d:'Dumbbell',m:'Machine or cable',w:'Bodyweight'};
+const KIND={b:'Barbell',d:'Dumbbell',m:'Machine or cable',w:'Bodyweight',a:'Assisted: the weight helps you'};
 const EX=Object.entries({
-Chest:'Bench press:b,Incline bench press:b,Dumbbell bench press:d,Incline dumbbell press:d,Chest fly:d,Cable crossover:m,Chest press machine:m,Push-up:w,Dip:w',
-Back:'Deadlift:b,Barbell row:b,Pendlay row:b,Dumbbell row:d,Lat pulldown:m,Seated cable row:m,Pull-up:w,Chin-up:w,Face pull:m,Barbell shrug:b',
+Chest:'Bench press:b,Incline bench press:b,Dumbbell bench press:d,Incline dumbbell press:d,Chest fly:d,Cable crossover:m,Chest press machine:m,Push-up:w,Dip:w,Assisted dip:a',
+Back:'Deadlift:b,Barbell row:b,Pendlay row:b,Dumbbell row:d,Lat pulldown:m,Seated cable row:m,Pull-up:w,Assisted pull-up:a,Chin-up:w,Face pull:m,Barbell shrug:b',
 Shoulders:'Overhead press:b,Push press:b,Dumbbell shoulder press:d,Lateral raise:d,Rear delt fly:d',
 Legs:'Back squat:b,Front squat:b,Romanian deadlift:b,Sumo deadlift:b,Hip thrust:b,Leg press:m,Leg extension:m,Leg curl:m,Bulgarian split squat:d,Goblet squat:d,Walking lunge:d,Standing calf raise:m',
 Arms:'Barbell curl:b,Dumbbell curl:d,Hammer curl:d,Close-grip bench press:b,Skull crusher:b,Triceps pushdown:m,Overhead triceps extension:m',
@@ -173,6 +173,21 @@ function commit(){
 function put(id,data){
   if(data){data=clone(data);delete data.id;base[id]=data}else delete base[id];
   commit()}
+/* One workout, recorded twice: logged here and on the watch. The copy logged here stays as it is and the watch's copy is
+   tucked inside it (watch:{id,data}), so nothing counts twice and the two can be separated again (apart). Returns how many were joined. */
+function pair(){
+  const G=Object.keys(base).filter(id=>base[id]?.src==='garmin'&&(base[id].ex||base[id].sport==='Strength')&&id!==edit?.id);
+  const H=Object.keys(base).filter(id=>Array.isArray(base[id]?.ex)&&base[id].src!=='garmin'&&!base[id].active&&id!==edit?.id);
+  const apart=new Set(H.map(h=>base[h].apart).filter(Boolean)),left=new Set(G.filter(g=>!apart.has(g)));let n=0;
+  const free=()=>H.filter(h=>!base[h].watch&&!base[h].apart),join=(h,g)=>{base[h].watch={id:g,data:base[g]};delete base[g];left.delete(g);n++};
+  /* already joined, and here again from a file or a backup */
+  for(const g of[...left]){const h=H.find(h=>base[h].watch&&(base[h].watch.id===g||Math.abs(base[h].watch.data.start-base[g].start)<12e4));if(h){if(!base[g].csv||base[h].watch.data.csv)join(h,g);else{delete base[g];left.delete(g);n++}}}
+  /* logged as it happened: the times overlap, or are within 15 minutes */
+  for(const g of[...left]){const w=base[g],end=w.end||w.start+(w.time||0)*1000;
+    const o=h=>Math.min(end,base[h].end)-Math.max(w.start,base[h].start),h=free().filter(h=>base[h].end>base[h].start&&o(h)>=-9e5).sort((a,b)=>o(b)-o(a))[0];if(h)join(h,g)}
+  /* typed in afterwards, so only the day is known: join when there is just one of each */
+  for(const g of[...left]){const d=base[g].date,a=free().filter(h=>!base[h].end&&base[h].date===d);if(a.length===1&&[...left].filter(x=>base[x].date===d).length===1)join(a[0],g)}
+  if(n)commit();return n}
 /* another open copy of the app changed the log */
 addEventListener('storage',e=>{if(e.key===KEY){base=ls.get(KEY)||{};memo=null;refresh()}});
 /* never rebuild under someone's fingers */
@@ -184,16 +199,21 @@ addEventListener('focusout',()=>setTimeout(()=>{if(stale&&!typing()){stale=false
 /* ---------- lifting maths ---------- */
 const good=s=>s.done&&!s.warm&&s.r>0;
 const e1=(w,r)=>r>12||!w?0:r===1?w:w*(1+r/30);
-const vol=(w,u)=>w.ex.reduce((t,e)=>t+e.sets.filter(good).reduce((a,s)=>a+conv(s.w||0,w.unit,u)*s.r,0),0);
+/* on an assisted lift the weight typed in is help, so less is harder: what is lifted is body weight minus the help */
+const helped=e=>e.k==='a'||/\bassist/i.test(e.n);
+const bodyOf=(w,u)=>conv(w?.bw||conf().bw||0,'kg',u);
+const load=(e,s,w,u)=>{const x=conv(s.w||0,w.unit,u);if(!helped(e))return x;const b=bodyOf(w,u);return b?Math.max(0,b-x):0};
+const vol=(w,u)=>w.ex.reduce((t,e)=>t+e.sets.filter(good).reduce((a,s)=>a+load(e,s,w,u)*s.r,0),0);
 const nsets=w=>w.ex.reduce((t,e)=>t+e.sets.filter(s=>s.done&&!s.warm).length,0);
 const sets2=n=>n+(n===1?' set':' sets');
 const known=()=>{const m=new Map;for(const w of past())for(const e of w.ex)if(!m.has(e.n))m.set(e.n,{n:e.n,k:e.k,g:'Used before'});return[...m.values()]};
 const lastOf=(n,not)=>{for(const w of past()){if(w.id===not?.id||(not&&(w.date>not.date)))continue;const e=w.ex.find(e=>e.n===n&&e.sets.some(s=>s.done));if(e)return{w,e}}};
-const setTxt=(s,u,to=u)=>s.w?`${nf(conv(s.w,u,to))} × ${s.r}`:`${s.r} reps`;
-function series(n){const u=conf().unit;return past().slice().reverse().flatMap(w=>{const ss=w.ex.filter(e=>e.n===n).flatMap(e=>e.sets.filter(good));if(!ss.length)return[];const c=ss.map(s=>({w:conv(s.w||0,w.unit,u),r:s.r}));
-  return[{date:w.date,id:w.id,e1:Math.max(...c.map(s=>e1(s.w,s.r))),top:c.reduce((a,s)=>s.w>a.w||(s.w===a.w&&s.r>a.r)?s:a),vol:c.reduce((a,s)=>a+s.w*s.r,0),reps:Math.max(...c.map(s=>s.r))}]})}
-/* best estimated max before this workout, in its own unit */
-function bestBefore(n,wk){let b=0;for(const w of past()){if(w.id===wk.id||w.date>wk.date)continue;for(const e of w.ex)if(e.n===n)for(const s of e.sets)if(good(s))b=Math.max(b,e1(conv(s.w||0,w.unit,wk.unit),s.r))}return b}
+const setTxt=(s,u,to=u,help)=>help?`${s.w?nf(conv(s.w,u,to)):'no'} help × ${s.r}`:s.w?`${nf(conv(s.w,u,to))} × ${s.r}`:`${s.r} reps`;
+function series(n){const u=conf().unit;return past().slice().reverse().flatMap(w=>{const c=w.ex.filter(e=>e.n===n).flatMap(e=>e.sets.filter(good).map(s=>({w:load(e,s,w,u),r:s.r,...(helped(e)?{help:conv(s.w||0,w.unit,u)}:{})})));if(!c.length)return[];const hard=s=>s.w||-(s.help||0);
+  return[{date:w.date,id:w.id,e1:Math.max(...c.map(s=>e1(s.w,s.r))),top:c.reduce((a,s)=>hard(s)>hard(a)||(hard(s)===hard(a)&&s.r>a.r)?s:a),vol:c.reduce((a,s)=>a+s.w*s.r,0),reps:Math.max(...c.map(s=>s.r))}]})}
+/* best estimated max before this workout, in its own unit. Assisted lifts all use today's body weight, so a change on the scale is not a new best */
+function bestBefore(n,wk){let b=0;for(const w of past()){if(w.id===wk.id||w.date>wk.date)continue;for(const e of w.ex)if(e.n===n)for(const s of e.sets)if(good(s))b=Math.max(b,e1(bestLoad(e,s,w.unit,wk),s.r))}return b}
+const bestLoad=(e,s,unit,wk)=>load(e,s,{unit,bw:wk.bw},wk.unit);
 
 /* ---------- runs and other cardio: miles go with pounds, kilometres with kilograms ---------- */
 const DU=()=>conf().unit==='lb'?'mi':'km',far=m=>m/(DU()==='mi'?1609.344:1000);
@@ -209,10 +229,10 @@ const stepOf=(n,k,u)=>{const big=LEG.test(n);return u==='lb'?(big&&k!=='d'?10:5)
 /* two ways of training: heavy, never under 6 reps, or lighter for 12 to 15 */
 const STYLE={heavy:[6,10,'heavy'],high:[12,15,'higher reps']};
 const styleOf=a=>a.best>10?'high':'heavy';
-/* each past session of a lift, newest first: top weight, and the reps done at it */
-function sessions(n,wk){const out=[];for(const w of past()){if(w.id===wk.id||w.date>wk.date)continue;
-    const ss=w.ex.filter(e=>e.n===n).flatMap(e=>e.sets.filter(good)).map(s=>({w:r1(conv(s.w||0,w.unit,wk.unit)),r:s.r}));if(!ss.length)continue;
-    const top=Math.max(...ss.map(s=>s.w)),reps=ss.filter(s=>s.w===top).map(s=>s.r);out.push({date:w.date,top,best:Math.max(...reps),low:Math.min(...reps)});if(out.length===20)break}
+/* each past session of a lift, newest first: top weight (least help, on an assisted lift), and the reps done at it */
+function sessions(n,wk){const out=[];let help=false;for(const w of past()){if(w.id===wk.id||w.date>wk.date)continue;
+    const es=w.ex.filter(e=>e.n===n);help||=es.some(helped);const ss=es.flatMap(e=>e.sets.filter(good)).map(s=>({w:r1(conv(s.w||0,w.unit,wk.unit)),r:s.r}));if(!ss.length)continue;
+    const top=Math[help?'min':'max'](...ss.map(s=>s.w)),reps=ss.filter(s=>s.w===top).map(s=>s.r);out.push({date:w.date,top,best:Math.max(...reps),low:Math.min(...reps)});if(out.length===20)break}
   return out}
 function plan(n,k,wk){
   const p=lastOf(n,wk),S=sessions(n,wk),a=S[0];if(!p||!a)return null;
@@ -226,9 +246,30 @@ function plan(n,k,wk){
     return{sets,w,r,why,lo:Math.min(lo,r),hi:Math.max(top,r)}};
   if(RAISE.test(n)){const more=rest<1||days<1?0:1,sets=p.e.sets.filter(s=>s.done).map(s=>({w:r1(conv(s.w||0,p.w.unit,u)),r:s.r+(s.warm?0:more)})),r=a.best+more;
     return{sets,w:a.top,r,beat:true,why:more?`One more rep per set than ${when(a)}.${a.low>=20?' You are at 20 or more, so a heavier weight is an option.':''}`:`Match last time: you did this ${when(a)}.`}}
+  if(a.top&&helped({n,k}))return easeHelp();
   if(!a.top){ /* bodyweight: only reps to work with */
     if(rest<1)return out(0,Math.max(1,Math.round(a.best*(days>=42?.7:.8))),`Easing back in: you last did this ${when(a)}.`);
     return a.low<a.best||days>=14||days<1?out(0,a.best,`Aim for ${a.best} on every set. Last time was ${when(a)}.`):out(0,a.best+1,`One more rep: you got ${a.best} on every set ${when(a)}.`)}
+  /* assisted lifts run the same rules backwards: getting stronger means less help */
+  function easeHelp(){
+    const known=bodyOf(wk,u),B=Math.max(known||(u==='lb'?180:80),a.top+t),A=a.top,L=x=>B-x,help=x=>Math.max(0,Math.ceil((B-x)/t-1e-6)*t),amt=x=>x?`${nf(x)} ${u} of help`:'no help';
+    const done=(w,r,why,keep,guess)=>({help:true,w,r,lo:Math.min(lo,r),hi:Math.max(hi,r),why:why+(guess&&!known?' Add your body weight in Settings for a closer number.':''),
+      sets:p.e.sets.filter(s=>s.done).map(s=>{const x=r1(conv(s.w||0,p.w.unit,u));return!s.warm&&x===A?{w,r:keep?Math.min(Math.max(hi,r),Math.max(r,s.r)):r}:{w:Math.max(w,x+Math.max(0,w-A)),r:s.r}})});
+    if(st!==styleOf(a)){
+      const r=st==='heavy'?8:12,can=e1Any(L(A),a.best)/(1+r/30)*.95*rest,b=S.find(x=>styleOf(x)===st&&gap(x)<=84);
+      let w=help(can),why=`Switching to ${label}: worked out from ${amt(A)} × ${a.best}, ${when(a)}.`;
+      if(b){const next=b.low>=hi?r1(Math.max(0,b.top-t)):b.top;if(L(next)<=can*1.03){w=next;why=`Back to ${label}: last time that was ${amt(b.top)} × ${b.low===b.best?b.best:b.low+' to '+b.best}, ${when(b)}.`}}
+      return done(w,r,why+(rest<1?' More help still because of the break.':''),false,true)}
+    if(rest<1)return done(Math.max(A,help(L(A)*rest)),Math.min(hi,Math.max(lo,a.low)),`More help to ease back in: you last did this ${when(a)}.`,false,true);
+    let stuck=0;while(S[stuck]&&S[stuck].top===A&&S[stuck].low<lo&&styleOf(S[stuck])===st)stuck++;
+    let since=0;while(S[since+1]&&S[since+1].top===A)since++;
+    const raised=S[since+1]&&S[since+1].top>A&&styleOf(S[since+1])===st&&gap(S[since])<6;
+    if(a.best<lo&&st==='heavy')return done(help(L(A)*.93),lo,`A little more help, to stay at ${lo} reps or more: you got ${a.best} with ${amt(A)}.`,false,true);
+    if(stuck>=3)return done(help(L(A)*.9),lo,`More help to reset: ${stuck} sessions in a row had a set under ${lo} reps with ${amt(A)}.`,false,true);
+    if(a.low<lo)return done(A,lo,`Same help: get every set to ${lo} or more. Your lowest was ${a.low}, ${when(a)}.`,true);
+    if(days<1||days>=14||raised)return done(A,Math.min(hi,a.low),raised&&days>=1&&days<14?'Same as last time: you already cut the help this week.':`Same as last time: you did this ${when(a)}.`,true);
+    if(a.low<hi)return done(A,a.low+1,`Same help, more reps: cut the help once every set reaches ${hi}. Your lowest was ${a.low}, ${when(a)}.`,true);
+    const w=r1(Math.max(0,A-t));return done(w,hi-2,`${nf(r1(A-w))} ${u} less help: you got ${a.low} or more on every set with ${nf(A)} ${u}, ${when(a)}.`)}
   if(st!==styleOf(a)){
     /* switching: what the latest session says you can do for these reps, a little under, and no more than one step past last time in this style */
     const r=st==='heavy'?8:12,can=e1Any(a.top,a.best)/(1+r/30)*.95*rest,b=S.find(x=>styleOf(x)===st&&gap(x)<=84);
@@ -305,7 +346,7 @@ function home(){
 <div class="wrap body">${h.length||any?`<section class="figs${any?' four':''}" aria-label="This week"><div><span class="num">${n}</span><span>${n===1?'workout':'workouts'} this week</span></div><div><span class="num">${wk.reduce((a,w)=>a+nsets(w),0)+rw.reduce((a,w)=>a+(w.sets||0),0)}</span><span>working sets</span></div><div><span class="num">${nf(Math.round(wk.reduce((a,w)=>a+vol(w,u),0)))}</span><span>${u} lifted</span></div>${any?`<div><span class="num">${d2(rw.reduce((a,w)=>a+far(w.dist),0))}</span><span>${DU()==='mi'?'miles':'km'} covered</span></div>`:''}</section>`:''}
 <div class="cols">${rep.length?`<section><h2>Repeat a workout</h2><p class="dim" style="margin-bottom:10px">Same exercises, with a suggested weight for each lift.</p><div class="list">${rep.map(w=>`<div class="pick"><div><strong>${esc(w.name)}</strong><span>${ago(w.date)}. ${esc(w.ex.map(e=>e.n).join(', '))}</span></div><button data-a="repeat" data-id="${esc(w.id)}" aria-label="Repeat ${esc(w.name)}">Start</button></div>`).join('')}</div></section>`:''}
 <section><h2>Start from a template</h2><p class="dim" style="margin-bottom:10px">Change anything once you’re in.</p><div class="list">${PLAN.map(([n,x],i)=>`<div class="pick"><div><strong>${n}</strong><span>${x.split(',').join(', ')}</span></div><button data-a="plan" data-i="${i}" aria-label="Start ${n}">Start</button></div>`).join('')}</div></section>
-<section><h2 style="margin-bottom:10px">Settings</h2><div class="row"><label class="fld" style="flex:1">Weight unit<select id="unit" data-c="unit"><option value="lb"${u==='lb'?' selected':''}>Pounds (lb)</option><option value="kg"${u==='kg'?' selected':''}>Kilograms (kg)</option></select></label><label class="fld" style="flex:1">Rest timer<select id="restlen" data-c="rest">${[0,60,90,120,180,240,300].map(s=>`<option value="${s}"${conf().rest===s?' selected':''}>${s?s/60+' min':'Off'}</option>`).join('')}</select></label></div><p style="margin-top:12px"><button data-a="old">Log a past workout</button></p></section>
+<section><h2 style="margin-bottom:10px">Settings</h2><div class="row"><label class="fld" style="flex:1">Weight unit<select id="unit" data-c="unit"><option value="lb"${u==='lb'?' selected':''}>Pounds (lb)</option><option value="kg"${u==='kg'?' selected':''}>Kilograms (kg)</option></select></label><label class="fld" style="flex:1">Rest timer<select id="restlen" data-c="rest">${[0,60,90,120,180,240,300].map(s=>`<option value="${s}"${conf().rest===s?' selected':''}>${s?s/60+' min':'Off'}</option>`).join('')}</select></label></div><label class="fld" style="margin-top:12px">Body weight (${u})<input id="bw" data-c="bw" inputmode="decimal" autocomplete="off" value="${conf().bw?r1(conv(conf().bw,'kg',u)):''}" style="color:var(--ink)"></label><p class="dim" style="font-size:15px;margin-top:6px">For assisted pull-ups and dips. ${conf().bwG?.kg?'It follows the weight in your Garmin profile, which comes with each watch workout.':'It fills in by itself from your next watch workout, if Garmin has it.'}</p><p style="margin-top:12px"><button data-a="old">Log a past workout</button></p></section>
 <section id="garmin">${garminBox()}</section>
 <section><h2>Backup</h2><p class="dim" style="margin-bottom:10px">Your log is stored only on this device. ${bk?`Last backup ${ago(ymd(new Date(bk))).replace(/^[TY]/,c=>c.toLowerCase())}${since?`, ${since} ${since===1?'workout':'workouts'} since`:''}.`:'Save a backup file now and then, and keep a copy off your phone.'}</p><div class="row"><button data-a="backup">Save backup</button><button data-a="restore">Restore backup</button><input type="file" id="file" multiple hidden aria-label="Garmin, backup or CSV files"></div>${canInstall?'<p style="margin-top:12px"><button data-a="install" class="go">Install on this device</button></p>':''}</section></div></div>`}
 
@@ -315,33 +356,39 @@ function garminBox(){const g=GarminSync.load();
   return`<h2>Garmin</h2>${g.token?`<p class="dim" style="margin-bottom:10px" role="status">${going||(g.error?WHY[g.error]||WHY.other:g.at?`Synced ${ago(ymd(new Date(g.at))).toLowerCase()} at ${new Date(g.at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}. New watch workouts come in when you open the app.`:'Ready to sync.')}</p><div class="row"><button class="go" data-a="sync"${going?' disabled':''}>Sync now</button><button class="txt" data-a="nokey">Disconnect</button></div>`
   :`<p class="dim" style="margin-bottom:10px">Connect the private GitHub repository that collects your watch workouts, and new ones come in by themselves. The token is kept only on this device and is left out of backups.</p><div style="display:grid;gap:10px"><label class="fld">Repository<input id="grepo" placeholder="your-username/lift-sync" value="${esc(g.repo||'')}" autocomplete="off" autocapitalize="off" spellcheck="false" style="color:var(--ink)"></label><label class="fld">GitHub access token<input id="gkey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" style="color:var(--ink)"></label></div><p style="margin-top:10px"><button class="go" data-a="key">Connect and sync</button></p>`}
 <p style="margin-top:12px"><button data-a="restore">Import Garmin files</button></p><p class="dim" style="font-size:15px;margin-top:6px">Works without connecting: a workout’s original file, or the Activities.csv list, from Garmin Connect.</p>`}
+/* the watch puts the weight from the Garmin profile in every workout file. A newer one is used when it has changed, so a weight typed in here is not put back */
+const okBody=kg=>kg>=25&&kg<=300;
+function body(g){const c=conf(),at=g.data?.start;if(!at||at<=(c.bwG?.at||0))return;
+  put('settings',{...c,bwG:{kg:okBody(g.kg)?g.kg:c.bwG?.kg||0,at},...(okBody(g.kg)&&g.kg!==c.bwG?.kg&&at>(c.bwAt||0)?{bw:g.kg}:{})})}
+async function bodyFrom(b){for(const x of Garmin.isZip(b)?await Garmin.unzip(b):[b])try{body(Garmin.read(x,conf().unit,t=>ymd(new Date(t))))}catch{}}
 const paintG=()=>{const el=$('#garmin');if(el&&!el.contains(document.activeElement?.matches('input')?document.activeElement:null))el.innerHTML=garminBox()};
 async function takeSynced(b){
   const files=Garmin.isZip(b)?await Garmin.unzip(b):[b];let any=false;
-  for(const x of files){let g;try{g=Garmin.read(x,conf().unit,t=>ymd(new Date(t)))}catch{continue}if(g.why)continue;
+  for(const x of files){let g;try{g=Garmin.read(x,conf().unit,t=>ymd(new Date(t)))}catch{continue}if(g.why)continue;body(g);
     for(const e of g.data.ex||[]){const a=conf().alias?.[e.g];if(a&&KIND[a.k])Object.assign(e,{n:a.n,k:a.k})}
     const near=Object.keys(base).filter(o=>base[o].src==='garmin'&&Math.abs(base[o].start-g.data.start)<12e4);
     if(base[g.id]||near.some(o=>!base[o].csv))continue; /* already here, maybe with changes: leave it */
+    if(Object.values(base).some(o=>o?.watch&&!o.watch.data.csv&&Math.abs(o.watch.data.start-g.data.start)<12e4))continue; /* already joined to one logged here */
     for(const o of near)delete base[o];base[g.id]=g.data;any=true;
     if(!commit())throw Object.assign(Error('full'),{code:'other'})}
   return any}
 async function sync(asked){
   const g=GarminSync.load(),last=Math.max(g.at||0,g.tried||0);
   if(!g.token||GarminSync.running||(!asked&&(!navigator.onLine||Date.now()-last<9e5)))return;
-  going='Checking for new workouts…';paintG();
-  try{const n=await GarminSync.run(takeSynced,(i,of)=>{going=`Fetching workout ${i} of ${of}…`;paintG()});going='';
-    if(n)refresh();if(n||asked)toast(n?`${n} new ${n===1?'workout':'workouts'} from Garmin.`:'No new workouts yet.')}
-  catch(e){going='';refresh();if(asked&&e.code!=='stopped')toast('Garmin sync did not finish. See the Garmin section on the Log page.')}
+  going='Checking for new workouts…';paintG();const bw=conf().bw;
+  try{const n=await GarminSync.run(takeSynced,(i,of)=>{going=`Fetching workout ${i} of ${of}…`;paintG()},conf().bwG?null:bodyFrom);going='';
+    const j=pair();if(n||j||conf().bw!==bw)refresh();if(n||asked)toast(n?`${n} new ${n===1?'workout':'workouts'} from Garmin.${j?` ${j===1?'One was':j+' were'} joined to what you logged here.`:''}`:'No new workouts yet.')}
+  catch(e){going='';pair();refresh();if(asked&&e.code!=='stopped')toast('Garmin sync did not finish. See the Garmin section on the Log page.')}
   paintG()}
 addEventListener('online',()=>sync());document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
 
-const sugg=e=>{const p=edit?null:plan(e.n,e.k,live);return p?`<p class="sugg"><strong>Suggested: ${p.w?`${nf(p.w)} ${live.unit}${e.k==='d'?' each':''}, ${p.beat?`${p.r}+`:`${p.lo}–${p.hi}`} reps`:`${p.r} reps`}</strong> ${esc(p.why)}</p>`:''};
+const sugg=e=>{const p=edit?null:plan(e.n,e.k,live);return p?`<p class="sugg"><strong>Suggested: ${p.help?`${p.w?`${nf(p.w)} ${live.unit} of help`:'no help'}, ${p.lo}–${p.hi} reps`:p.w?`${nf(p.w)} ${live.unit}${e.k==='d'?' each':''}, ${p.beat?`${p.r}+`:`${p.lo}–${p.hi}`} reps`:`${p.r} reps`}</strong> ${esc(p.why)}</p>`:''};
 function editor(){
   const w=live,past_=!!edit;
   return`<section class="stage"><div class="wrap"><div id="next"></div><div id="bar"></div></div></section><div class="stick" id="rest" hidden><div class="wrap rest"><span class="num" id="clock" role="timer"></span><span style="margin-right:auto">rest</span><button data-a="more">+30 s</button><button data-a="skip">Skip</button></div></div>
 <div class="wrap body"><div class="meta"><label>Workout name<input id="wname" value="${esc(w.name)}" maxlength="80" data-f="name"></label><label>Date<input id="wdate" type="date" value="${esc(w.date)}" max="${ymd()}" data-f="date"></label></div>
 ${past_?'':styleBox(w)}
-${w.ex.map((e,i)=>`<section class="ex" data-i="${i}"><div class="exh"><h3>${esc(e.n)}</h3>${i?`<button class="txt" data-a="up" aria-label="Move ${esc(e.n)} up">Move up</button>`:''}<button class="txt" data-a="swap" aria-label="Change ${esc(e.n)} to another exercise">Change</button><button class="txt" data-a="rmex" aria-label="Remove ${esc(e.n)}">Remove</button></div>${sugg(e)}<div class="set hd"><span>Set</span><span>Last time</span><span style="text-align:center">${e.k==='w'?'+ ':''}${w.unit}${e.k==='d'?' each':''}</span><span style="text-align:center">Reps</span><span style="text-align:center">Done</span></div>${e.sets.map((s,j)=>row(e,i,s,j)).join('')}<div class="row"><button data-a="addset">Add set</button><button class="txt" data-a="rmset"${e.sets.length<2?' disabled':''}>Remove last set</button></div></section>`).join('')||'<p class="dim">No exercises yet. Add the first one below.</p>'}
+${w.ex.map((e,i)=>`<section class="ex" data-i="${i}"><div class="exh"><h3>${esc(e.n)}</h3>${i?`<button class="txt" data-a="up" aria-label="Move ${esc(e.n)} up">Move up</button>`:''}<button class="txt" data-a="swap" aria-label="Change ${esc(e.n)} to another exercise">Change</button><button class="txt" data-a="rmex" aria-label="Remove ${esc(e.n)}">Remove</button></div>${sugg(e)}<div class="set hd"><span>Set</span><span>Last time</span><span style="text-align:center">${e.k==='w'?'+ ':''}${w.unit}${e.k==='d'?' each':helped(e)?' help':''}</span><span style="text-align:center">Reps</span><span style="text-align:center">Done</span></div>${e.sets.map((s,j)=>row(e,i,s,j)).join('')}<div class="row"><button data-a="addset">Add set</button><button class="txt" data-a="rmset"${e.sets.length<2?' disabled':''}>Remove last set</button></div></section>`).join('')||'<p class="dim">No exercises yet. Add the first one below.</p>'}
 <div><button data-a="addex" class="${w.ex.length?'':'go'}" style="width:100%">Add exercise</button></div>
 <label class="fld">Notes<textarea id="wnotes" rows="2" maxlength="2000" data-f="notes" style="color:var(--ink)">${esc(w.notes)}</textarea></label>
 <p class="dim" style="font-size:15px">Grey numbers are suggestions. Tick a set to accept them. Tap a set number to mark it as a warm-up, which is left out of your totals and records.</p>
@@ -351,7 +398,7 @@ ${w.ex.map((e,i)=>`<section class="ex" data-i="${i}"><div class="exh"><h3>${esc(
 function hints(e){
   const p=lastOf(e.n,live),ps=p?p.e.sets.filter(s=>s.done):[],pl=edit?null:plan(e.n,e.k,live),out=[];
   e.sets.forEach((s,j)=>{
-    const q=ps[j]||null,h={w:null,r:null,prev:q?setTxt(q,p.w.unit,live.unit):''},up=j?e.sets[j-1]:null,uh=out[j-1];
+    const q=ps[j]||null,h={w:null,r:null,prev:q?setTxt(q,p.w.unit,live.unit,helped(e)):''},up=j?e.sets[j-1]:null,uh=out[j-1];
     if(q){h.w=pl?pl.sets[j].w:r1(conv(q.w||0,p.w.unit,live.unit));h.r=pl?pl.sets[j].r:q.r}
     /* a weight changed by hand carries down to the sets meant to be the same */
     if(up&&!up.warm===!s.warm){if(!q){h.w=up.w??uh.w;h.r=up.r??uh.r}else if(uh.own!=null?uh.own===h.w:false)h.w=up.w??uh.w}
@@ -360,7 +407,7 @@ function hints(e){
     out.push(h)});
   return out}
 const hint=(e,j)=>hints(e)[j];
-function isPR(e,j){const s=e.sets[j];if(!good(s)||!s.w)return false;const b=bestBefore(e.n,live),m=e1(s.w,s.r);return b>0&&m>b+.05&&!e.sets.some((o,k)=>k!==j&&good(o)&&(e1(o.w,o.r)>m||(e1(o.w,o.r)===m&&k<j)))}
+function isPR(e,j){const s=e.sets[j];const L=o=>bestLoad(e,o,live.unit,live);if(!good(s)||!L(s))return false;const b=bestBefore(e.n,live),m=e1(L(s),s.r);return b>0&&m>b+.05&&!e.sets.some((o,k)=>k!==j&&good(o)&&(e1(L(o),o.r)>m||(e1(L(o),o.r)===m&&k<j)))}
 let work=0;
 function row(e,i,s,j){const h=hint(e,j);work=e.sets.slice(0,j+1).filter(x=>!x.warm).length;
   return`<div class="set${s.done?' done':''}" data-j="${j}"><button class="n" data-a="warm" aria-label="Set ${j+1}, ${s.warm?'warm-up':'working set'}. Tap to switch.">${s.warm?'W':work}</button><span class="prev">${h.prev||'–'}${isPR(e,j)?'<span class="pr">New best</span>':''}</span><input id="w${i}-${j}" data-f="w" inputmode="decimal" autocomplete="off" aria-label="${esc(e.n)} set ${j+1} weight" value="${s.w??''}" placeholder="${h.w??''}"><input id="r${i}-${j}" data-f="r" inputmode="numeric" autocomplete="off" aria-label="${esc(e.n)} set ${j+1} reps" value="${s.r??''}" placeholder="${h.r??''}"><button class="t" data-a="tick" aria-pressed="${s.done}" aria-label="Set ${j+1} done">${TICK}</button></div>`}
@@ -376,7 +423,7 @@ function stage(){
   if(edit){n.innerHTML=`<h1>${edit.isNew?'Log a past workout':'Edit workout'}</h1><p>${fmtD(w.date,{weekday:'long',month:'long',day:'numeric',year:'numeric'})}</p>`;b.hidden=true;return}
   if(!c){b.hidden=true;n.innerHTML=w.ex.length?`<h1>All sets done</h1><p>${sets2(nsets(w))}, ${nf(vol(w,u))} ${u} lifted. Add more or finish below.</p>`:`<h1>${esc(w.name)}</h1><p>Add your first exercise to begin.</p>`;return}
   const s=c.e.sets[c.j],h=hint(c.e,c.j),kg=s.w??h.w,r=s.r??h.r,bb=c.e.k==='b';
-  n.innerHTML=`<p>Up next, set ${c.j+1} of ${c.e.sets.length}</p><h1>${esc(c.e.n)}</h1>${kg||r?`<div class="num">${kg?`${nf(kg)} <small>${u}${c.e.k==='d'?' each':''}</small>`:''}${r?`${kg?' × ':''}${r}${kg?'':' <small>reps</small>'}`:''}</div>`:''}<p>${bb?(kg?plateTxt(kg,u):'Type a weight to see which plates to load.'):''}</p>`;
+  n.innerHTML=`<p>Up next, set ${c.j+1} of ${c.e.sets.length}</p><h1>${esc(c.e.n)}</h1>${kg||r?`<div class="num">${kg?`${nf(kg)} <small>${u}${c.e.k==='d'?' each':helped(c.e)?' help':''}</small>`:''}${r?`${kg?' × ':''}${r}${kg?'':' <small>reps</small>'}`:''}</div>`:''}<p>${bb?(kg?plateTxt(kg,u):'Type a weight to see which plates to load.'):''}</p>`;
   b.hidden=!bb;if(bb)b.innerHTML=barSvg(kg||BAR[u],u)}
 
 function history_(){return`<div class="wrap body"><div class="row sp"><h1>History</h1><div class="row"><button data-a="csv" hidden id="csv">Download lifts (CSV)</button><button data-a="old">Log a past workout</button></div></div>${every().length?`<label class="fld">Search by workout, exercise or note<input id="find" type="search" value="${esc(ui.find)}" style="color:var(--ink)"></label>`:''}<div id="hist"></div></div>`}
@@ -389,7 +436,7 @@ function listHist(){
   for(const w of f.slice(0,shown)){const m=fmtD(w.date,{month:'long',year:'numeric'});if(m!==mo){o+=`${mo?'</div>':''}<h2 style="margin:${mo?28:0}px 0 8px">${m}</h2><div class="list">`;mo=m}
     if(w.cardio){o+=`<details data-id="${esc(w.id)}"${ui.open[w.id]?' open':''}><summary><div><strong>${esc(w.name)}</strong><span class="dim">${fmtD(w.date)}. ${runTxt(w)}</span></div></summary><div class="exs"><ul>${[w.hr&&`${nf(w.hr)} bpm average heart rate`,w.cal&&`${nf(w.cal)} calories`,w.up&&(DU()==='mi'?`${nf(Math.round(w.up*3.28084))} ft climbed`:`${nf(w.up)} m climbed`)].filter(Boolean).map(x=>`<li>${x}</li>`).join('')||'<li>No extra details in the file.</li>'}</ul>${w.sport==='Strength'?'<p class="dim">Garmin’s activity list has totals only. Import this workout’s own Garmin file to see each exercise, and it will replace this entry.</p>':''}<div class="row"><button class="txt" data-a="del">Delete</button></div></div></details>`;continue}
     const min=w.end&&w.end>w.start?Math.round((w.end-w.start)/6e4):0;
-    o+=`<details data-id="${esc(w.id)}"${ui.open[w.id]?' open':''}><summary><div><strong>${esc(w.name)}</strong><span class="dim">${fmtD(w.date)}. ${sets2(nsets(w))}, ${nf(Math.round(vol(w,u)))} ${u}${min&&min<600?`, ${min} min`:''}</span></div></summary><div class="exs">${w.ex.map(e=>`<div><strong>${esc(e.n)}</strong><ul>${e.sets.filter(s=>s.done).map(s=>`<li>${setTxt(s,w.unit,u)}${s.warm?' <span class="dim">warm-up</span>':''}</li>`).join('')}</ul></div>`).join('')}${w.notes?`<p class="dim">${esc(w.notes)}</p>`:''}<div class="row"><button data-a="repeat">Repeat</button><button data-a="edit">Edit</button><button class="txt" data-a="del">Delete</button></div></div></details>`}
+    o+=`<details data-id="${esc(w.id)}"${ui.open[w.id]?' open':''}><summary><div><strong>${esc(w.name)}</strong><span class="dim">${fmtD(w.date)}. ${sets2(nsets(w))}, ${nf(Math.round(vol(w,u)))} ${u}${min&&min<600?`, ${min} min`:''}</span></div></summary><div class="exs">${w.ex.map(e=>`<div><strong>${esc(e.n)}</strong><ul>${e.sets.filter(s=>s.done).map(s=>`<li>${setTxt(s,w.unit,u,helped(e))}${s.warm?' <span class="dim">warm-up</span>':''}</li>`).join('')}</ul></div>`).join('')}${w.notes?`<p class="dim">${esc(w.notes)}</p>`:''}${w.watch?'<p class="dim">Your watch recorded this workout too. It counts once, with the sets you logged here.</p>':''}<div class="row"><button data-a="repeat">Repeat</button><button data-a="edit">Edit</button>${w.watch?'<button class="txt" data-a="split">Separate watch copy</button>':''}<button class="txt" data-a="del">Delete</button></div></div></details>`}
   $('#hist').innerHTML=o+'</div>'+(f.length>shown?'<p style="margin-top:16px"><button data-a="older">Show older workouts</button></p>':'')}
 
 function progress(){
@@ -403,8 +450,8 @@ function progress(){
   if(!['e1','top','vol','reps'].includes(ui.metric))ui.metric='e1';
   return`<div class="wrap body"><h1>Progress</h1><label class="fld">Exercise<select id="pex" data-c="pex">${picks(k,sp)}</select></label>
 <section class="figs">${bw?`<div><span class="num">${Math.max(...s.map(x=>x.reps))}</span><span>most reps in a set</span></div>`:`<div><span class="num">${be?nf(be):'–'}</span><span>${u}, best estimated one-rep max</span></div><div><span class="num">${nf(tp.w)} × ${tp.r}</span><span>${u}, heaviest set</span></div>`}<div><span class="num">${s.length}</span><span>${s.length===1?'session':'sessions'}</span></div></section>
-<section>${bw?'<h3>Most reps in a set</h3>':`<div class="seg" role="group" aria-label="Measure">${[['e1','Estimated max'],['top','Heaviest set'],['vol','Volume']].map(([a,b])=>`<button data-a="metric" data-m="${a}" aria-pressed="${ui.metric===a}">${b}</button>`).join('')}</div>`}<div id="chart" style="margin-top:14px"></div>${bw?'':'<p class="dim" style="font-size:15px;margin-top:6px">Estimated max uses the Epley formula on working sets of 12 reps or fewer. Volume is weight times reps.</p>'}</section>
-<div class="cols"><section><h2 style="margin-bottom:10px">Latest sessions</h2><div class="list">${s.slice(-6).reverse().map(x=>`<div class="pick"><span>${ago(x.date)}</span><strong>${setTxt(x.top,u)}${x.top.w?' '+u:''}</strong></div>`).join('')}</div></section>
+<section>${bw?'<h3>Most reps in a set</h3>':`<div class="seg" role="group" aria-label="Measure">${[['e1','Estimated max'],['top','Heaviest set'],['vol','Volume']].map(([a,b])=>`<button data-a="metric" data-m="${a}" aria-pressed="${ui.metric===a}">${b}</button>`).join('')}</div>`}<div id="chart" style="margin-top:14px"></div>${bw?'':'<p class="dim" style="font-size:15px;margin-top:6px">Estimated max uses the Epley formula on working sets of 12 reps or fewer. Volume is weight times reps.</p>'}${s.some(x=>x.top.help!=null)?`<p class="dim" style="font-size:15px;margin-top:6px">${bw&&!conf().bw?'Add your body weight in Settings on the Log page to chart the weight you lift, not only reps.':'For this assisted lift, weight means your body weight minus the help.'}</p>`:''}</section>
+<div class="cols"><section><h2 style="margin-bottom:10px">Latest sessions</h2><div class="list">${s.slice(-6).reverse().map(x=>`<div class="pick"><span>${ago(x.date)}</span><strong>${x.top.help!=null?setTxt({w:x.top.help,r:x.top.r},u,u,true):`${setTxt(x.top,u)}${x.top.w?' '+u:''}`}</strong></div>`).join('')}</div></section>
 ${weeks()}</div></div>`}
 const picks=(k,sp)=>(sp.length?`<optgroup label="Activities">${sp.map(n=>`<option value="${esc('cardio:'+n)}"${ui.ex==='cardio:'+n?' selected':''}>${esc(n)}</option>`).join('')}</optgroup>`:'')+(k.length?`<optgroup label="Lifts">${k.slice().sort((a,b)=>a.n.localeCompare(b.n)).map(e=>`<option value="${esc(e.n)}"${e.n===ui.ex?' selected':''}>${esc(e.n)}</option>`).join('')}</optgroup>`:'');
 const cardioOf=()=>runs().filter(w=>'cardio:'+w.sport===ui.ex).sort((a,b)=>a.start-b.start);
@@ -469,8 +516,8 @@ function finish(keep){
   if(keep)live.ex.forEach((e,i)=>e.sets.forEach((s,j)=>{if(typed(s)&&accept(e,j)){s.done=true}w.ex[i].sets[j]=clone(s)}));
   w.ex=w.ex.map(e=>({...e,sets:e.sets.filter(s=>s.done)})).filter(e=>e.sets.length);
   w.name=w.name.trim()||'Workout';
-  const pe=edit;delete w.isNew;delete w.active;if(!pe)w.end=Date.now();
-  put(w.id,w);edit=null;rest=null;ui.open={[w.id]:true};
+  const pe=edit;delete w.isNew;delete w.active;if(!pe)w.end=Date.now();if(!w.bw&&conf().bw&&w.ex.some(helped))w.bw=conf().bw;
+  put(w.id,w);edit=null;rest=null;pair();ui.open={[w.id]:true};
   location.hash='history';draw();
   toast(prs.length?`Saved. New best on ${prs.join(', ')}.`:'Workout saved.')}
 function tryFinish(){
@@ -489,6 +536,7 @@ main.addEventListener('click',ev=>{
     repeat(){const w=doc(id);w&&begin(w.name,w.ex)},
     old(){edit={id:'w-'+uidGen(),isNew:true,name:'Workout',date:ymd(new Date(Date.now()-864e5)),start:Date.now(),unit:conf().unit,notes:'',ex:[]};location.hash='log';draw()},
     edit(){edit={id,...clone(doc(id))};location.hash='log';draw()},
+    split(){const{watch,...w}=doc(id),old=doc(id);base[watch.id]=watch.data;put(id,{...w,apart:watch.id});draw();toast('Now two workouts, and both count.',()=>{delete base[watch.id];put(id,old);draw()})},
     del(){const old=doc(id);put(id,null);draw();toast('Workout deleted.',()=>{put(id,old);draw()})},
     addex(){chooseEx()},swap(){chooseEx(i)},
     up(){live.ex.splice(i-1,0,live.ex.splice(i,1)[0]);save();draw()},
@@ -519,6 +567,7 @@ main.addEventListener('input',ev=>{const t=ev.target,f=t.dataset.f;
   else if(f==='date'){if(t.value&&t.value<=ymd()){live.date=t.value;save();stage()}}
   else{live[f]=t.value;save()}});
 main.addEventListener('change',ev=>{const t=ev.target,c=t.dataset.c;if(t.id==='file'){const f=[...t.files];t.value='';if(f.length)restore(f);return}if(!c)return;
+  if(c==='bw'){const v=val(t.value),kg=v?conv(v,conf().unit,'kg'):0;if(v&&!okBody(kg)){toast('That does not look like a body weight.');draw();return}put('settings',{...conf(),bw:kg,bwAt:Date.now()});draw();return}
   if(c==='pex')ui.ex=t.value;else put('settings',{...conf(),[c]:c==='rest'?+t.value:t.value});draw()});
 main.addEventListener('toggle',e=>{if(e.target.dataset?.id)ui.open[e.target.dataset.id]=e.target.open},true);
 main.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('.set input')){e.preventDefault();e.target.dataset.f==='w'?e.target.nextElementSibling.focus():(e.target.blur(),e.target.nextElementSibling.click())}});
@@ -558,20 +607,23 @@ const okW=w=>w&&typeof w.name==='string'&&/^\d{4}-\d\d-\d\d$/.test(w.date)&&['lb
 const num=x=>Number.isFinite(+x)?+x:0;
 const okC=w=>w?.cardio===true&&typeof w.name==='string'&&typeof w.sport==='string'&&/^\d{4}-\d\d-\d\d$/.test(w.date);
 async function restore(files){
-  const add={},bad=[],gone=new Set;let missed=0,alias=null,miles=false,kept=0;
-  const take=(id,w)=>{if(!/^[\w-]{3,80}$/.test(id)||id==='__proto__')return;
-    if(okC(w))add[id]={cardio:true,name:w.name,sport:w.sport,date:w.date,start:num(w.start),time:num(w.time),dist:num(w.dist),hr:num(w.hr),cal:num(w.cal),up:num(w.up),...(w.sets?{sets:num(w.sets)}:{}),...(w.reps?{reps:num(w.reps)}:{}),...(w.csv?{csv:true}:{}),src:'garmin'};
-    else if(okW(w))add[id]={name:w.name,date:w.date,start:num(w.start),...(w.end?{end:num(w.end)}:{}),unit:w.unit,notes:String(w.notes||''),...(w.active?{active:true}:{}),...(STYLE[w.style]?{style:w.style}:{}),...(w.src==='garmin'?{src:'garmin'}:{}),ex:w.ex.map(e=>({n:e.n,k:e.k,...(/^\w+:\w+$/.test(e.g)?{g:e.g}:{}),sets:e.sets.map(s=>({w:s.w??null,r:s.r??null,done:!!s.done,warm:!!s.warm}))}))}};
+  const add={},bad=[],gone=new Set;let missed=0,alias=null,bw=0;const weighed=[];let miles=false,kept=0;
+  const okId=id=>/^[\w-]{3,80}$/.test(id)&&id!=='__proto__';
+  const clean=w=>{
+    if(okC(w))return{cardio:true,name:w.name,sport:w.sport,date:w.date,start:num(w.start),time:num(w.time),dist:num(w.dist),hr:num(w.hr),cal:num(w.cal),up:num(w.up),...(w.sets?{sets:num(w.sets)}:{}),...(w.reps?{reps:num(w.reps)}:{}),...(w.csv?{csv:true}:{}),src:'garmin'};
+    if(okW(w))return{name:w.name,date:w.date,start:num(w.start),...(w.end?{end:num(w.end)}:{}),unit:w.unit,notes:String(w.notes||''),...(okBody(w.bw)?{bw:w.bw}:{}),...(w.active?{active:true}:{}),...(STYLE[w.style]?{style:w.style}:{}),...(w.src==='garmin'?{src:'garmin'}:{}),ex:w.ex.map(e=>({n:e.n,k:e.k,...(/^\w+:\w+$/.test(e.g)?{g:e.g}:{}),sets:e.sets.map(s=>({w:s.w??null,r:s.r??null,done:!!s.done,warm:!!s.warm}))}))}};
+  const take=(id,w)=>{const c=okId(id)&&clean(w);if(!c)return;add[id]=c;if(c.src==='garmin')return;
+    const x=okId(w.watch?.id)&&clean(w.watch.data);if(x?.src==='garmin')c.watch={id:w.watch.id,data:x};else if(okId(w.apart))c.apart=w.apart};
   const fit=(b,name)=>{const g=Garmin.read(b,conf().unit,t=>ymd(new Date(t)));if(g.why){bad.push(`${name}: ${g.why}`);return}
     for(const e of g.data.ex||[]){const a=conf().alias?.[e.g];if(a&&KIND[a.k])Object.assign(e,{n:a.n,k:a.k})}
-    missed+=g.missed||0;take(g.id,g.data)};
+    missed+=g.missed||0;weighed.push(g);take(g.id,g.data)};
   for(const f of files){try{
     const b=new Uint8Array(await f.arrayBuffer());
     if(Garmin.isZip(b)){const z=await Garmin.unzip(b);if(!z.length)bad.push(`${f.name}: no .fit file inside`);
       if(z.length===1)fit(z[0],f.name);
       else{const had=bad.length;let no=0;for(const x of z)try{fit(x,f.name)}catch{no++}no+=bad.length-had;bad.length=had;if(no)bad.push(`${f.name}: ${no} files inside with no workout`)}}
     else if(Garmin.isFit(b))fit(b,f.name);
-    else{const t=new TextDecoder().decode(b);let d;if(t.trim().startsWith('{')){d=JSON.parse(t);if(d.app!=='lift-log')throw 0;d=d.data;alias=d?.settings?.alias}else if(/^\uFEFF?"?Activity Type"?,/.test(t)){d=fromGarminList(t);miles=true}else d=fromCsv(t);for(const[id,w]of Object.entries(d||{}))take(id,w)}
+    else{const t=new TextDecoder().decode(b);let d;if(t.trim().startsWith('{')){d=JSON.parse(t);if(d.app!=='lift-log')throw 0;d=d.data;alias=d?.settings?.alias;bw=d?.settings?.bw}else if(/^\uFEFF?"?Activity Type"?,/.test(t)){d=fromGarminList(t);miles=true}else d=fromCsv(t);for(const[id,w]of Object.entries(d||{}))take(id,w)}
   }catch{bad.push(`${f.name}: not a file Lift log can read`)}}
   /* the list and a workout's own file can describe the same activity: the file, which has more in it, wins */
   for(const[id,w]of Object.entries(add)){if(w.src!=='garmin')continue;
@@ -583,14 +635,15 @@ async function restore(files){
   const same=Object.keys(add).filter(id=>base[id]).length,before=clone(base);
   const twice=Object.entries(add).filter(([id,w])=>w.src==='garmin'&&(w.ex||w.sport==='Strength')&&past().some(p=>p.date===w.date&&p.id!==id&&p.src!=='garmin')).map(([,w])=>fmtD(w.date,{month:'short',day:'numeric'}));
   const why=[same?`${same} of them ${same===1?'is':'are'} already here and will be replaced by the copy in the file, including any changes you made.`:'They will be added to what is already here.',
-    twice.length?`You already logged lifts by hand on ${[...new Set(twice)].join(', ')}. If that is the same workout, delete one copy afterwards so it is not counted twice.`:'',
+    twice.length?`You already logged lifts by hand on ${[...new Set(twice)].join(', ')}. If it is the same workout, the two are joined, your own sets are kept and it counts once.`:'',
     miles?`Distances are read as ${DU()==='mi'?'miles':'kilometres'}, to match your weight unit.`:'',
     missed?`${missed} watch ${missed===1?'set':'sets'} had no reps recorded and will be left out.`:'',bad.length?`Skipped ${bad.join('. ')}.`:''].filter(Boolean).join(' ');
-  ask(`Bring in ${n} ${n===1?'workout':'workouts'}?`,why,[['Bring them in',()=>{for(const o of gone)delete base[o];Object.assign(base,add);if(alias&&!conf().alias)base.settings={...conf(),alias};commit();ui.open=n===1?{[Object.keys(add)[0]]:true}:{};location.hash='history';draw();toast(`${n} ${n===1?'workout':'workouts'} added.`,()=>{base=before;commit();draw()})},'go'],['Cancel',null]])}
+  ask(`Bring in ${n} ${n===1?'workout':'workouts'}?`,why,[['Bring them in',()=>{for(const o of gone)delete base[o];for(const id in add){const o=base[id];if(o?.watch&&!add[id].watch&&!add[id].apart)add[id].watch=o.watch}Object.assign(base,add);if(alias&&!conf().alias)base.settings={...conf(),alias};if(okBody(bw)&&!conf().bw)base.settings={...conf(),bw};commit();weighed.forEach(body);pair();ui.open=n===1?{[Object.keys(add)[0]]:true}:{};location.hash='history';draw();toast(`${n} ${n===1?'workout':'workouts'} added.`,()=>{base=before;commit();draw()})},'go'],['Cancel',null]])}
 
 /* ---------- go ---------- */
 const was=ls.get('liftlog.view');
 if(was){edit=was.edit||null;rest=was.rest||null;Object.assign(ui,was.ui)}
+pair();
 draw();
 navigator.storage?.persist?.().catch(()=>{});
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();canInstall=e;if(view()==='log'&&!live)refresh()});

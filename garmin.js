@@ -90,12 +90,13 @@ Bench dip w 30:0|Dip w 30:2|Dip w 30:40|Overhead triceps extension m 30:5|Skull 
     return Math.abs(w - half) < 0.08 ? half : Math.round(w * 10) / 10;
   }
 
-  // One FIT file in, one workout out: {id, data} or {why}
+  // One FIT file in, one workout out: {id, kg, data} or {why}
   function read(bytes, unit, dateOf) {
-    const all = messages(bytes, [12, 18, 26, 225, 264]), of = n => all.filter(x => x.num === n).map(x => x.m);
+    const all = messages(bytes, [3, 12, 18, 26, 225, 264]), of = n => all.filter(x => x.num === n).map(x => x.m);
     const s = of(18)[0], sets = of(225);
     if (!s || !s[2]) return { why: 'no workout in it' };
     const start = (s[2] + EPOCH) * 1000, id = 'w-garmin-' + s[2], name = words(of(12)[0]?.[3]).slice(0, 80);
+    const kg = (of(3)[0]?.[4] || 0) / 10; // body weight from the Garmin profile
     const secs = Math.round((s[8] ?? s[7] ?? 0) / 1000);
     if (sets.length || (s[5] === 10 && s[6] === 20)) {
       const titles = {}, by = new Map();
@@ -109,9 +110,9 @@ Bench dip w 30:0|Dip w 30:2|Dip w 30:40|Overhead triceps extension m 30:5|Skull 
         by.get(e.g).sets.push({ w: x[4] ? weight(x[4] / 16, unit) : 0, r: x[3], done: true, warm: false });
       }
       if (!by.size) return { why: 'no sets with reps in it' };
-      return { id, missed, data: { name: words(of(26)[0]?.[8]).slice(0, 80) || name || 'Strength', date: dateOf(start), start, end: start + (s[7] ?? s[8] ?? 0), unit, notes: '', src: 'garmin', ex: [...by.values()] } };
+      return { id, missed, kg, data: { name: words(of(26)[0]?.[8]).slice(0, 80) || name || 'Strength', date: dateOf(start), start, end: start + (s[7] ?? s[8] ?? 0), unit, notes: '', src: 'garmin', ex: [...by.values()] } };
     }
-    return { id, data: { cardio: true, name: name || SPORT[s[5]] || 'Cardio', sport: SPORT[s[5]] || name || 'Cardio', date: dateOf(start), start, time: secs, dist: (s[9] || 0) / 100, hr: s[16] || 0, cal: s[11] || 0, up: s[22] || 0, src: 'garmin' } };
+    return { id, kg, data: { cardio: true, name: name || SPORT[s[5]] || 'Cardio', sport: SPORT[s[5]] || name || 'Cardio', date: dateOf(start), start, time: secs, dist: (s[9] || 0) / 100, hr: s[16] || 0, cal: s[11] || 0, up: s[22] || 0, src: 'garmin' } };
   }
 
   async function unzip(b) {
