@@ -30,7 +30,7 @@ const PLAN=[['Push day','Bench press,Overhead press,Incline dumbbell press,Later
 const kindOf=n=>EX.find(e=>e.n===n)?.k||known().find(e=>e.n===n)?.k||'b';
 
 /* ---------- storage: everything lives on this device ---------- */
-const KEY='liftlog.data',APP=18; /* same number as VERSION in sw.js */
+const KEY='liftlog.data',APP=19; /* same number as VERSION in sw.js */
 let base=ls.get(KEY)||{},memo=null,broken=false;
 const doc=id=>base[id];
 const all=()=>memo||=Object.keys(base).filter(id=>Array.isArray(base[id]?.ex)).map(id=>({id,...base[id]}));
@@ -389,7 +389,7 @@ function planner(){
   const P=program(),done=ui.pv==='done',list=done?doneList():planned(),{by,odd}=tally(list),mx=Math.max(GOAL*1.5,...[...by.values()].map(b=>b.sets)),none=MUSCLES.filter(m=>!by.get(m).sets),low=MUSCLES.filter(m=>by.get(m).sets&&by.get(m).sets<GOAL);
   return`<div class="wrap body"><h1>Plan</h1>
 <section><h2>Your workouts</h2><p class="dim" style="margin-bottom:10px">Build the workouts you repeat, and set how often you do each in a week.</p>
-${P.days.length?`<div class="list">${P.days.map(d=>`<details class="day" data-id="${esc(d.id)}"${ui.open[d.id]?' open':''}><summary><div><strong>${esc(d.n)}</strong><span class="dim">${d.ex.length} ${d.ex.length===1?'exercise':'exercises'}, ${sets2(daySets(d))}, ${times(d.t)}</span></div></summary><div class="exs">
+${P.days.length?`<div class="days">${P.days.map(d=>`<details class="day" data-id="${esc(d.id)}"${ui.open[d.id]?' open':''}><summary><div><strong>${esc(d.n)}</strong><span class="dim">${d.ex.length} ${d.ex.length===1?'exercise':'exercises'}, ${sets2(daySets(d))}, ${times(d.t)}</span></div></summary><div class="exs">
 <div class="meta"><label>Workout name<input data-p="name" value="${esc(d.n)}" maxlength="80" autocomplete="off"></label><label>Times a week<select data-p="times" style="color:var(--ink)">${[0,1,2,3,4,5,6,7].map(t=>`<option value="${t}"${t===d.t?' selected':''}>${t||'Not in the week'}</option>`).join('')}</select></label></div>
 ${d.ex.map((e,i)=>`<div class="pex" data-e="${i}"><div class="pt"><strong>${esc(e.n)}</strong><button class="mus${trains(e.n)?'':' pr'}" data-a="muscles" data-n="${esc(e.n)}" aria-label="Change the muscles for ${esc(e.n)}">${esc(trainsTxt(e.n))}</button></div><div class="step"><button data-a="pless" aria-label="One set fewer of ${esc(e.n)}"${e.s<2?' disabled':''}>−</button><span>${sets2(e.s)}</span><button data-a="pmore" aria-label="One more set of ${esc(e.n)}"${e.s>19?' disabled':''}>+</button></div><div class="pb">${i?`<button class="txt" data-a="pup" aria-label="Move ${esc(e.n)} up">Move up</button>`:''}<button class="txt" data-a="prm" aria-label="Remove ${esc(e.n)}">Remove</button></div></div>`).join('')||'<p class="dim">No exercises yet.</p>'}
 <div class="row"><button data-a="padd"${d.ex.length?'':' class="go"'}>Add exercise</button>${d.ex.length?'<button class="go" data-a="pstart">Start workout</button>':''}<button class="txt" data-a="pdel">Delete</button></div></div></details>`).join('')}</div>`:'<p style="margin-bottom:4px">Nothing planned yet. Make a workout from scratch, or copy one you have already done.</p>'}
