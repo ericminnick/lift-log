@@ -1,0 +1,11 @@
+# Health data and keys never belong in this public repository
+*.fit
+*.FIT
+*.zip
+*.csv
+*.gpx
+*.tcx
+lift-log-backup*.json
+.env*
+*.key
+*.pem

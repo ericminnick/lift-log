@@ -7,12 +7,12 @@ const GarminSync = (() => {
   const store = change => localStorage.setItem(KEY, JSON.stringify({ ...load(), ...change }));
   const fail = code => Object.assign(Error(code), { code });
 
-  async function file(path) {
+  async function get(path, accept) {
     const s = load();
     let r;
     try {
-      r = await fetch(`${API}${s.repo}/contents/${path}`, {
-        headers: { Authorization: 'Bearer ' + s.token, Accept: 'application/vnd.github.raw+json' },
+      r = await fetch(API + s.repo + path, {
+        headers: { Authorization: 'Bearer ' + s.token, Accept: accept },
         credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(30000)
       });
     } catch (e) { throw fail(!navigator.onLine ? 'offline' : e.name === 'TimeoutError' ? 'slow' : 'unreached'); }
@@ -24,6 +24,8 @@ const GarminSync = (() => {
     return r;
   }
 
+  const file = path => get('/contents/' + path, 'application/vnd.github.raw+json');
+
   let running = false;
   // again(bytes) is shown, once, each workout that came in before the app kept details like splits and heart rate
   // peek(bytes), if given, is shown the latest workout already here, to read the body weight in it
@@ -34,6 +36,10 @@ const GarminSync = (() => {
     const mine = load().token, same = () => { if (load().token !== mine) throw fail('stopped'); };
     let added = 0;
     try {
+      // these files hold heart rate and routes: stop if the repository is ever made public
+      let about;
+      try { about = await (await get('', 'application/vnd.github+json')).json(); } catch (e) { throw e.code ? e : fail('other'); }
+      if (about.private !== true) throw fail('public');
       let list;
       try { list = (await (await file('index.json')).json()).files; } catch (e) { throw e.code ? e : fail('other'); }
       if (!Array.isArray(list)) throw fail('other');

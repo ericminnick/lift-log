@@ -159,7 +159,26 @@ Bench dip w 30:0|Dip w 30:2|Dip w 30:40|Overhead triceps extension m 30:5|Skull 
     return { id, kg, data: { cardio: true, name: name || SPORT[s[5]] || 'Cardio', sport: SPORT[s[5]] || name || 'Cardio', date: dateOf(start), start, time: secs, dist: (s[9] || 0) / 100, hr: s[16] || 0, cal: s[11] || 0, up: s[22] || 0, src: 'garmin', more: details(of, s) } };
   }
 
-  async function unzip(b) {
+  // Unpacks one zip entry, and gives up on one far bigger than any real workout, which is how a "zip bomb" freezes a phone
+  const MB = 1048576;
+  async function inflate(raw, room) {
+    const from = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(), parts = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await from.read();
+      if (done) break;
+      size += value.length;
+      if (size > room) { from.cancel().catch(() => {}); throw Error('too big'); }
+      parts.push(value);
+    }
+    const all = new Uint8Array(size);
+    let at = 0;
+    for (const p of parts) { all.set(p, at); at += p.length; }
+    return all;
+  }
+
+  async function unzip(b, left = { bytes: 1024 * MB }, deep = 0) {
+    if (deep > 3) throw Error('too deep');
     const v = new DataView(b.buffer, b.byteOffset, b.byteLength), out = [];
     let e = b.length - 22;
     while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
@@ -171,8 +190,10 @@ Bench dip w 30:0|Dip w 30:2|Dip w 30:40|Overhead triceps extension m 30:5|Skull 
       p += 46 + nl + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
       if (!/\.(fit|zip)$/i.test(name)) continue;
       const from = at + 30 + v.getUint16(at + 26, true) + v.getUint16(at + 28, true), raw = b.subarray(from, from + size);
-      const file = how === 0 ? raw : new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
-      if (isZip(file)) out.push(...await unzip(file)); // Garmin's full account download holds zips inside a zip
+      const file = how === 0 ? raw : await inflate(raw, Math.min(left.bytes, (/\.fit$/i.test(name) ? 32 : 512) * MB));
+      left.bytes -= file.length;
+      if (left.bytes < 0) throw Error('too big');
+      if (isZip(file)) out.push(...await unzip(file, left, deep + 1)); // Garmin's full account download holds zips inside a zip
       else out.push(file);
     }
     return out;
