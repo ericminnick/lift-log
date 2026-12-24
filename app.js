@@ -30,7 +30,7 @@ const PLAN=[['Push day','Bench press,Overhead press,Incline dumbbell press,Later
 const kindOf=n=>EX.find(e=>e.n===n)?.k||known().find(e=>e.n===n)?.k||'b';
 
 /* ---------- storage: everything lives on this device ---------- */
-const KEY='liftlog.data',APP=20; /* same number as VERSION in sw.js */
+const KEY='liftlog.data',APP=21; /* same number as VERSION in sw.js */
 let base=ls.get(KEY)||{},memo=null,broken=false;
 const doc=id=>base[id];
 const all=()=>memo||=Object.keys(base).filter(id=>Array.isArray(base[id]?.ex)).map(id=>({id,...base[id]}));
@@ -476,27 +476,36 @@ function cardioProgress(k,sp){
 ${bodyChart()}
 <div class="cols"><section><h2 style="margin-bottom:10px">Latest sessions</h2><div class="list">${s.slice(-6).reverse().map(w=>`<div class="pick"><span>${ago(w.date)}</span><strong>${runTxt(w)}</strong></div>`).join('')}</div></section>${weeks()}</div></div>`}
 /* body weight over time: the same on every exercise and activity */
-const bodyChart=()=>{const s=weighIns();return`<section><h2>Body weight</h2>${s.length?`<div class="chart" data-m="body" style="margin-top:10px"></div><p class="dim" style="font-size:15px;margin-top:6px">From your Garmin profile, saved with each watch workout, and what you type in Settings.</p>`:'<p class="dim">Fills in from your watch workouts, or when you type your weight in Settings on the Log page.</p>'}</section>`};
+const SPAN={week:['Week',7,'in the last week'],month:['Month',30,'in the last month'],quarter:['3 months',91,'in the last 3 months'],year:['Year',365,'in the last year'],all:['All',0,'since the first one']};
+/* the weights in the chosen time, counted back from today, and the last one before it so the line can run in from the left */
+function weighSpan(){const L=weighIns(),n=SPAN[ui.span]?.[1]??30,d=new Date;d.setDate(d.getDate()-n+1);const from=n?ymd(d):L[0]?.date||ymd();return{from,L,s:L.filter(x=>x.date>=from),before:L.filter(x=>x.date<from).at(-1)}}
+const bodyChart=()=>{if(!has(SPAN,ui.span))ui.span='month';const{s:S,L:s,before}=weighSpan(),u=conf().unit,kg=x=>nf(conv(x.kg,'kg',u)),last=s.at(-1),first=before||S[0],by=S.length&&first!==last?r1(r1(conv(last.kg,'kg',u))-r1(conv(first.kg,'kg',u))):null;
+  return`<section><h2>Body weight</h2>${s.length?`<div class="seg even" role="group" aria-label="Time shown" style="margin-top:10px">${Object.entries(SPAN).map(([v,[t]])=>`<button data-a="span" data-m="${v}" aria-pressed="${ui.span===v}">${t}</button>`).join('')}</div>${S.length?`<div class="chart" data-m="body" style="margin-top:10px"></div>`:''}<p style="margin-top:8px">${S.length?`<strong>${kg(last)} ${u}</strong>${by==null?'':by?`, ${by<0?'down':'up'} ${nf(Math.abs(by))} ${u} ${SPAN[ui.span][2]}`:`, no change ${SPAN[ui.span][2]}`}.`:`No weight recorded ${SPAN[ui.span][2]}. The last was ${kg(last)} ${u} on ${fmtD(last.date,{month:'short',day:'numeric',year:'numeric'})}.`}</p><p class="dim" style="font-size:15px;margin-top:6px">From your Garmin profile, saved with each watch workout, and what you type in Settings.</p>`:'<p class="dim">Fills in from your watch workouts, or when you type your weight in Settings on the Log page.</p>'}</section>`};
 const weeks=()=>{const mon=new Date;mon.setHours(0,0,0,0);mon.setDate(mon.getDate()-(mon.getDay()+6)%7);
   const W=Array.from({length:12},(_,i)=>{const a=new Date(mon);a.setDate(a.getDate()-7*(11-i));const b=new Date(a);b.setDate(b.getDate()+7);return{a,n:every().filter(w=>w.date>=ymd(a)&&w.date<ymd(b)).length}}),mx=Math.max(1,...W.map(w=>w.n));
   return`<section><h2 style="margin-bottom:10px">Workouts per week</h2><div class="wk" role="img" aria-label="Workouts in each of the last 12 weeks: ${W.map(w=>w.n).join(', ')}">${W.map((w,i)=>`<div title="Week of ${fmtD(ymd(w.a),{month:'short',day:'numeric'})}: ${w.n}"><i style="height:${w.n/mx*78}%">${w.n?`<b style="margin-top:-22px;font-style:normal">${w.n}</b>`:''}</i><span>${i%4===0?fmtD(ymd(w.a),{month:'short',day:'numeric'}):i===11?'Now':''}</span></div>`).join('')}</div></section>`};
 let ros=[];
 function charts(){for(const r of ros)r.disconnect();ros=[];for(const el of document.querySelectorAll('.chart'))chart(el,el.dataset.m)}
 function chart(el,m){
-  const B=m==='body',C=!B&&ui.ex.startsWith('cardio:'),t_=C&&['pace','time'].includes(m),u=C?(m==='treps'?'reps':m==='tsets'?'sets':m==='dist'?DU():m==='pace'?'/'+DU():''):m==='reps'?'reps':conf().unit;
-  const get=C?w=>m==='treps'?w.reps||0:m==='tsets'?w.sets||0:m==='dist'?far(w.dist):m==='time'?w.time/60:paced(w)?w.time/60/far(w.dist):0:x=>B?conv(x.kg,'kg',u):m==='top'?x.top.w:x[m],s=(B?weighIns():C?cardioOf():series(ui.ex)).filter(x=>get(x)>0),nf=C?t_?m=>clock(m*60):d2:n=>r1(n).toLocaleString();
+  const body_=m==='body',C=!body_&&ui.ex.startsWith('cardio:'),t_=C&&['pace','time'].includes(m),u=C?(m==='treps'?'reps':m==='tsets'?'sets':m==='dist'?DU():m==='pace'?'/'+DU():''):m==='reps'?'reps':conf().unit;
+  const get=C?w=>m==='treps'?w.reps||0:m==='tsets'?w.sets||0:m==='dist'?far(w.dist):m==='time'?w.time/60:paced(w)?w.time/60/far(w.dist):0:x=>body_?conv(x.kg,'kg',u):m==='top'?x.top.w:x[m],sp_=body_?weighSpan():null,s=(body_?sp_.s:C?cardioOf():series(ui.ex)).filter(x=>get(x)>0),nf=C?t_?m=>clock(m*60):d2:n=>r1(n).toLocaleString();
   if(!s.length){el.innerHTML='<p class="dim">No sets fit this measure yet.</p>';return}
-  const go=()=>{const W=el.clientWidth;if(!W)return;const H=260,L=52,R=16,T=26,B=30,v=s.map(get),t=s.map(x=>+day(x.date));
-    let lo=Math.min(...v),hi=Math.max(...v),sp=hi-lo||hi*.2||1;const raw=sp/3,mg=10**Math.floor(Math.log10(raw)),st=[1,2,5,10].map(k=>k*mg).find(k=>k>=raw);lo=Math.max(0,Math.floor((lo-sp*.1)/st)*st);hi=Math.ceil((hi+sp*.1)/st)*st;
-    const X=a=>t.length<2||t.at(-1)===t[0]?(L+W-R)/2:L+8+(a-t[0])/(t.at(-1)-t[0])*(W-L-R-16),Y=a=>H-B-(a-lo)/(hi-lo)*(H-B-T);
+  const go=()=>{const W=el.clientWidth;if(!W)return;const H=260,L=52,R=16,T=26,B=30,v=s.map(get),t=s.map(x=>+day(x.date)),d0=body_?+day(sp_.from):t[0],d1=body_?+day(ymd()):t.at(-1);
+    /* the weight going into this time, so the line starts at the left edge from the last one known */
+    const in_=body_&&sp_.before&&t[0]>d0?get(sp_.before):null;
+    let lo=Math.min(...v,in_??v[0]),hi=Math.max(...v,in_??v[0]),sp=hi-lo||hi*.2||1;const raw=sp/3,mg=10**Math.floor(Math.log10(raw)),st=[1,2,5,10].map(k=>k*mg).find(k=>k>=raw);lo=Math.max(0,Math.floor((lo-sp*.1)/st)*st);hi=Math.ceil((hi+sp*.1)/st)*st;
+    const X=a=>d1<=d0?(L+W-R)/2:L+8+(a-d0)/(d1-d0)*(W-L-R-16),Y=a=>H-B-(a-lo)/(hi-lo)*(H-B-T);
     let g='';for(let a=lo;a<=hi+st/9;a+=st)g+=`<line x1="${L}" x2="${W-R}" y1="${Y(a)}" y2="${Y(a)}" stroke="var(--line)"/><text x="${L-8}" y="${Y(a)+4}" text-anchor="end">${a>=1e4?nf(a/1e3)+'k':nf(a)}</text>`;
     const fd=x=>fmtD(x.date,{month:'short',day:'numeric'}),n=s.length-1;
-    g+=n&&X(t[n])!==X(t[0])?`<text x="${X(t[0])}" y="${H-6}">${fd(s[0])}</text><text x="${X(t[n])}" y="${H-6}" text-anchor="end">${fd(s[n])}</text>`:`<text x="${X(t[0])}" y="${H-6}" text-anchor="middle">${fd(s[0])}</text>`;
-    g+=`<path d="M${s.map((x,i)=>X(t[i])+' '+Y(v[i])).join('L')}" fill="none" stroke="var(--red)" stroke-width="2" stroke-linejoin="round"/>`+(s.length<40?s:[s[n]]).map(x=>`<circle cx="${X(+day(x.date))}" cy="${Y(get(x))}" r="4.500" fill="var(--red)" stroke="var(--bg)" stroke-width="2"/>`).join('');
-    g+=`<text x="${n?X(t[n])+4:X(t[0])}" y="${Y(v[n])-12}" text-anchor="${n?'end':'middle'}" style="fill:var(--ink);font-weight:600;paint-order:stroke;stroke:var(--bg);stroke-width:5px">${nf(v[n])} ${u}</text><line class="cross" y1="${T}" y2="${H-B}" stroke="var(--dim)" visibility="hidden"/>`;
-    el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" tabindex="0" role="img" aria-label="${B?'Body weight':esc(ui.ex.replace('cardio:',''))} from ${nf(v[0])} to ${nf(v[n])} ${u} over ${s.length} ${B?'days':'sessions'}. Use arrow keys to step through.">${g}</svg><div class="tip" hidden></div>`;
+    if(body_&&d1>d0){const long=d1-d0>2e10,N=W<420?2:4,seen=new Set;for(let i=0;i<=N;i++){const a=d0+(d1-d0)*i/N,l=new Date(a).toLocaleDateString(undefined,long?{month:'short',year:'numeric'}:{month:'short',day:'numeric'});if(seen.has(l))continue;seen.add(l);g+=`<text x="${X(a)}" y="${H-6}" text-anchor="${i?i===N?'end':'middle':'start'}">${l}</text>`}}
+    else g+=n&&X(t[n])!==X(t[0])?`<text x="${X(t[0])}" y="${H-6}">${fd(s[0])}</text><text x="${X(t[n])}" y="${H-6}" text-anchor="end">${fd(s[n])}</text>`:`<text x="${X(t[0])}" y="${H-6}" text-anchor="middle">${fd(s[0])}</text>`;
+    g+=`<path d="M${in_!=null?`${X(d0)} ${Y(in_)}L`:''}${s.map((x,i)=>X(t[i])+' '+Y(v[i])).join('L')}" fill="none" stroke="var(--red)" stroke-width="2" stroke-linejoin="round"/>`+(s.length<40?s:[s[n]]).map(x=>`<circle cx="${X(+day(x.date))}" cy="${Y(get(x))}" r="4.500" fill="var(--red)" stroke="var(--bg)" stroke-width="2"/>`).join('');
+    /* body weight has its latest number in words under the chart */
+    if(!body_)g+=`<text x="${n?X(t[n])+4:X(t[0])}" y="${Y(v[n])-12}" text-anchor="${n?'end':'middle'}" style="fill:var(--ink);font-weight:600;paint-order:stroke;stroke:var(--bg);stroke-width:5px">${nf(v[n])} ${u}</text>`;
+    g+=`<line class="cross" y1="${T}" y2="${H-B}" stroke="var(--dim)" visibility="hidden"/>`;
+    el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" tabindex="0" role="img" aria-label="${body_?'Body weight':esc(ui.ex.replace('cardio:',''))} from ${nf(v[0])} to ${nf(v[n])} ${u} ${body_?`from ${fd(s[0])} to ${fd(s[n])}`:`over ${s.length} sessions`}. Use arrow keys to step through.">${g}</svg><div class="tip" hidden></div>`;
     const svg=el.firstChild,tip=$('.tip',el),cr=$('.cross',el);let at=n;
-    const show=i=>{at=i;const x=X(t[i]);cr.setAttribute('x1',x);cr.setAttribute('x2',x);cr.setAttribute('visibility','visible');tip.hidden=false;tip.textContent=`${fd(s[i])}: ${nf(v[i])} ${u}`;tip.style.left=Math.max(0,Math.min(W-tip.offsetWidth,x-tip.offsetWidth/2))+'px';tip.style.top='0px'};
+    const show=i=>{at=i;const x=X(t[i]);cr.setAttribute('x1',x);cr.setAttribute('x2',x);cr.setAttribute('visibility','visible');tip.hidden=false;tip.textContent=`${body_&&d1-d0>2e10?fmtD(s[i].date,{month:'short',day:'numeric',year:'numeric'}):fd(s[i])}: ${nf(v[i])} ${u}`;tip.style.left=Math.max(0,Math.min(W-tip.offsetWidth,x-tip.offsetWidth/2))+'px';tip.style.top='0px'};
     const hide=()=>{tip.hidden=true;cr.setAttribute('visibility','hidden')};
     svg.onpointermove=svg.onpointerdown=e=>{const px=e.clientX-svg.getBoundingClientRect().left;show(t.reduce((b,a,i)=>Math.abs(X(a)-px)<Math.abs(X(t[b])-px)?i:b,0))};svg.onpointerleave=svg.onblur=hide;
     svg.onkeydown=e=>{const d={ArrowLeft:-1,ArrowRight:1}[e.key];if(d){e.preventDefault();show(Math.max(0,Math.min(n,at+d)))}}};
@@ -574,7 +583,7 @@ main.addEventListener('click',ev=>{
     finish:tryFinish,savepast:tryFinish,
     cancel(){edit=null;location.hash='history';draw()},
     discard(){const w=clone(live);ask('Discard this workout?','Everything logged in it will be removed.',[['Discard',()=>{put(w.id,null);rest=null;draw();toast('Workout discarded.',()=>{put(w.id,w);draw()})},'go'],['Keep lifting',null]])},
-    metric(){ui.metric=b.dataset.m;draw()},older(){shown+=60;listHist()},csv,backup,restore(){$('#file').click()},sync(){sync(true)},
+    span(){ui.span=b.dataset.m;draw()},metric(){ui.metric=b.dataset.m;draw()},older(){shown+=60;listHist()},csv,backup,restore(){$('#file').click()},sync(){sync(true)},
     key(){const r=$('#grepo').value.trim().replace(/^(https?:\/\/)?github\.com\//,'').replace(/(\.git)?\/?$/,''),k=$('#gkey').value.trim();
       if(!/^[\w-]+\/[\w.-]+$/.test(r)){toast('Write the repository as your-username/lift-sync.');return}
       if(!/^[\x21-\x7e]+$/.test(k)){toast(k?'That token has a space or odd character in it. Copy it again.':'Paste your token first.');return}
