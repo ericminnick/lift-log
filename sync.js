@@ -44,7 +44,7 @@ const GarminSync = (() => {
       try { list = (await (await file('index.json')).json()).files; } catch (e) { throw e.code ? e : fail('other'); }
       if (!Array.isArray(list)) throw fail('other');
       const seen = new Set(load().seen), todo = list.filter(id => /^\d+$/.test(id) && !seen.has(id));
-      if (again && load().deep !== 2) store({ deep: 2, old: [...seen] }); // raise the number when the app keeps more than before
+      if (again && load().deep !== 3) store({ deep: 3, old: [...seen] }); // raise the number when the app keeps more than before
       const last = peek && !todo.length && list.filter(id => /^\d+$/.test(id)).sort((a, b) => b - a)[0];
       if (last) { const b = new Uint8Array(await (await file(`data/${last}.zip`)).arrayBuffer()); same(); await peek(b); }
       for (const [i, id] of todo.entries()) {

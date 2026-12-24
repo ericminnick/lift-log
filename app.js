@@ -30,7 +30,7 @@ const PLAN=[['Push day','Bench press,Overhead press,Incline dumbbell press,Later
 const kindOf=n=>EX.find(e=>e.n===n)?.k||known().find(e=>e.n===n)?.k||'b';
 
 /* ---------- storage: everything lives on this device ---------- */
-const KEY='liftlog.data',APP=19; /* same number as VERSION in sw.js */
+const KEY='liftlog.data',APP=20; /* same number as VERSION in sw.js */
 let base=ls.get(KEY)||{},memo=null,broken=false;
 const doc=id=>base[id];
 const all=()=>memo||=Object.keys(base).filter(id=>Array.isArray(base[id]?.ex)).map(id=>({id,...base[id]}));
@@ -210,7 +210,7 @@ function draw(){
   live=v==='log'?(edit||(draft()?clone(draft()):null)):null;
   m.innerHTML=v==='log'?(live?editor():home()):v==='plan'?planner():v==='history'?history_():progress();
   if(live)stage();
-  if(v==='progress')chart();
+  if(v==='progress')charts();
   if(v==='history')listHist();
   m.scrollTop=same?top:0;tickRest();snap();
 }
@@ -236,7 +236,15 @@ function garminBox(){const g=GarminSync.load();
 <p style="margin-top:12px"><button data-a="restore">Import Garmin files</button></p><p class="dim" style="font-size:15px;margin-top:6px">Works without connecting: a workout’s original file, or the Activities.csv list, from Garmin Connect.</p>`}
 /* the watch puts the weight from the Garmin profile in every workout file. A newer one is used when it has changed, so a weight typed in here is not put back */
 const okBody=kg=>kg>=25&&kg<=300;
-function body(g){const c=conf(),at=g.data?.start;if(!at||at<=(c.bwG?.at||0))return;
+/* every weight seen, as [date, kg, time, typed in by hand]: one a day from the watch and one by hand */
+function weigh(date,kg,at,own){const L=doc('scale')?.w||[],o=L.find(x=>x[0]===date&&!x[3]===!own);if(!okBody(kg)||(o&&(o[2]>at||(o[1]===kg&&o[2]===at))))return;
+  put('scale',{w:[...L.filter(x=>x!==o),[date,kg,at,own?1:0]].sort((a,b)=>a[2]-b[2])})}
+/* for the chart: a typed weight wins its day, and the watch counts again only once the Garmin profile has changed */
+function weighIns(){const out=new Map;let g=0,typed=false;
+  for(const[date,kg,,own]of doc('scale')?.w||[]){if(own){typed=true;out.set(date,{date,kg,own})}else{if(kg!==g)typed=false;g=kg;if(!typed&&!out.get(date)?.own)out.set(date,{date,kg})}}
+  return[...out.values()].sort((a,b)=>a.date.localeCompare(b.date))}
+const cleanScale=p=>(Array.isArray(p?.w)?p.w:[]).filter(x=>Array.isArray(x)&&/^\d{4}-\d\d-\d\d$/.test(x[0])&&okBody(x[1])&&Number.isFinite(x[2])).slice(-5000).map(x=>[String(x[0]),x[1],x[2],x[3]?1:0]);
+function body(g){const c=conf(),at=g.data?.start;if(at)weigh(g.data.date,g.kg,at);if(!at||at<=(c.bwG?.at||0))return;
   put('settings',{...c,bwG:{kg:okBody(g.kg)?g.kg:c.bwG?.kg||0,at},...(okBody(g.kg)&&g.kg!==c.bwG?.kg&&at>(c.bwAt||0)?{bw:g.kg}:{})})}
 async function bodyFrom(b){for(const x of Garmin.isZip(b)?await Garmin.unzip(b):[b])try{body(Garmin.read(x,conf().unit,t=>ymd(new Date(t))))}catch{}}
 const paintG=()=>{const el=$('#garmin');if(el&&!el.contains(document.activeElement?.matches('input')?document.activeElement:null))el.innerHTML=garminBox()};
@@ -452,7 +460,8 @@ function progress(){
   if(!['e1','top','vol','reps'].includes(ui.metric))ui.metric='e1';
   return`<div class="wrap body"><h1>Progress</h1><label class="fld">Exercise<select id="pex" data-c="pex">${picks(k,sp)}</select></label>
 <section class="figs">${bw?`<div><span class="num">${Math.max(...s.map(x=>x.reps))}</span><span>most reps in a set</span></div>`:`<div><span class="num">${be?nf(be):'–'}</span><span>${u}, best estimated one-rep max</span></div><div><span class="num">${nf(tp.w)} × ${tp.r}</span><span>${u}, heaviest set</span></div>`}<div><span class="num">${s.length}</span><span>${s.length===1?'session':'sessions'}</span></div></section>
-<section>${bw?'<h3>Most reps in a set</h3>':`<div class="seg" role="group" aria-label="Measure">${[['e1','Estimated max'],['top','Heaviest set'],['vol','Volume']].map(([a,b])=>`<button data-a="metric" data-m="${a}" aria-pressed="${ui.metric===a}">${b}</button>`).join('')}</div>`}<div id="chart" style="margin-top:14px"></div>${bw?'':'<p class="dim" style="font-size:15px;margin-top:6px">Estimated max uses the Epley formula on working sets of 12 reps or fewer. Volume is weight times reps.</p>'}${s.some(x=>x.top.help!=null)?`<p class="dim" style="font-size:15px;margin-top:6px">${bw&&!conf().bw?'Add your body weight in Settings on the Log page to chart the weight you lift, not only reps.':'For this assisted lift, weight means your body weight minus the help.'}</p>`:''}</section>
+<section>${bw?'<h3>Most reps in a set</h3>':`<div class="seg" role="group" aria-label="Measure">${[['e1','Estimated max'],['top','Heaviest set'],['vol','Volume']].map(([a,b])=>`<button data-a="metric" data-m="${a}" aria-pressed="${ui.metric===a}">${b}</button>`).join('')}</div>`}<div class="chart" data-m="${ui.metric}" style="margin-top:14px"></div>${bw?'':'<p class="dim" style="font-size:15px;margin-top:6px">Estimated max uses the Epley formula on working sets of 12 reps or fewer. Volume is weight times reps.</p>'}${s.some(x=>x.top.help!=null)?`<p class="dim" style="font-size:15px;margin-top:6px">${bw&&!conf().bw?'Add your body weight in Settings on the Log page to chart the weight you lift, not only reps.':'For this assisted lift, weight means your body weight minus the help.'}</p>`:''}</section>
+${bodyChart()}
 <div class="cols"><section><h2 style="margin-bottom:10px">Latest sessions</h2><div class="list">${s.slice(-6).reverse().map(x=>`<div class="pick"><span>${ago(x.date)}</span><strong>${x.top.help!=null?setTxt({w:x.top.help,r:x.top.r},u,u,true):`${setTxt(x.top,u)}${x.top.w?' '+u:''}`}</strong></div>`).join('')}</div></section>
 ${weeks()}</div></div>`}
 const picks=(k,sp)=>(sp.length?`<optgroup label="Activities">${sp.map(n=>`<option value="${esc('cardio:'+n)}"${ui.ex==='cardio:'+n?' selected':''}>${esc(n)}</option>`).join('')}</optgroup>`:'')+(k.length?`<optgroup label="Lifts">${k.slice().sort((a,b)=>a.n.localeCompare(b.n)).map(e=>`<option value="${esc(e.n)}"${e.n===ui.ex?' selected':''}>${esc(e.n)}</option>`).join('')}</optgroup>`:'');
@@ -463,16 +472,19 @@ function cardioProgress(k,sp){
   const M=[...(s.some(w=>w.dist)?[['dist','Distance']]:[]),...(p.length?[['pace','Pace']]:[]),...(s.some(w=>w.reps)?[['treps','Reps'],['tsets','Sets']]:[]),['time','Time']];if(!M.some(m=>m[0]===ui.metric))ui.metric=M[0][0];
   return`<div class="wrap body"><h1>Progress</h1><label class="fld">Exercise<select id="pex" data-c="pex">${picks(k,sp)}</select></label>
 <section class="figs">${s.some(w=>w.dist)?`<div><span class="num">${d2(Math.max(...s.map(w=>far(w.dist))))}</span><span>${D}, longest</span></div>`:`<div><span class="num">${clock(Math.max(...s.map(w=>w.time)))}</span><span>longest session</span></div>`}${s.some(w=>w.reps)?`<div><span class="num">${nf(Math.max(...s.map(w=>w.reps||0)))}</span><span>most reps in a session</span></div>`:''}${fast?`<div><span class="num">${clock(fast.time/far(fast.dist))}</span><span>per ${D}, fastest average</span></div>`:''}<div><span class="num">${s.length}</span><span>${s.length===1?'session':'sessions'}</span></div></section>
-<section><div class="seg" role="group" aria-label="Measure">${M.map(([a,b])=>`<button data-a="metric" data-m="${a}" aria-pressed="${ui.metric===a}">${b}</button>`).join('')}</div><div id="chart" style="margin-top:14px"></div>${ui.metric==='pace'?'<p class="dim" style="font-size:15px;margin-top:6px">Lower is faster.</p>':''}</section>
+<section><div class="seg" role="group" aria-label="Measure">${M.map(([a,b])=>`<button data-a="metric" data-m="${a}" aria-pressed="${ui.metric===a}">${b}</button>`).join('')}</div><div class="chart" data-m="${ui.metric}" style="margin-top:14px"></div>${ui.metric==='pace'?'<p class="dim" style="font-size:15px;margin-top:6px">Lower is faster.</p>':''}</section>
+${bodyChart()}
 <div class="cols"><section><h2 style="margin-bottom:10px">Latest sessions</h2><div class="list">${s.slice(-6).reverse().map(w=>`<div class="pick"><span>${ago(w.date)}</span><strong>${runTxt(w)}</strong></div>`).join('')}</div></section>${weeks()}</div></div>`}
+/* body weight over time: the same on every exercise and activity */
+const bodyChart=()=>{const s=weighIns();return`<section><h2>Body weight</h2>${s.length?`<div class="chart" data-m="body" style="margin-top:10px"></div><p class="dim" style="font-size:15px;margin-top:6px">From your Garmin profile, saved with each watch workout, and what you type in Settings.</p>`:'<p class="dim">Fills in from your watch workouts, or when you type your weight in Settings on the Log page.</p>'}</section>`};
 const weeks=()=>{const mon=new Date;mon.setHours(0,0,0,0);mon.setDate(mon.getDate()-(mon.getDay()+6)%7);
   const W=Array.from({length:12},(_,i)=>{const a=new Date(mon);a.setDate(a.getDate()-7*(11-i));const b=new Date(a);b.setDate(b.getDate()+7);return{a,n:every().filter(w=>w.date>=ymd(a)&&w.date<ymd(b)).length}}),mx=Math.max(1,...W.map(w=>w.n));
   return`<section><h2 style="margin-bottom:10px">Workouts per week</h2><div class="wk" role="img" aria-label="Workouts in each of the last 12 weeks: ${W.map(w=>w.n).join(', ')}">${W.map((w,i)=>`<div title="Week of ${fmtD(ymd(w.a),{month:'short',day:'numeric'})}: ${w.n}"><i style="height:${w.n/mx*78}%">${w.n?`<b style="margin-top:-22px;font-style:normal">${w.n}</b>`:''}</i><span>${i%4===0?fmtD(ymd(w.a),{month:'short',day:'numeric'}):i===11?'Now':''}</span></div>`).join('')}</div></section>`};
-let ro=null;
-function chart(){
-  const el=$('#chart');if(!el)return;ro?.disconnect();
-  const C=ui.ex.startsWith('cardio:'),t_=C&&['pace','time'].includes(ui.metric),u=C?(ui.metric==='treps'?'reps':ui.metric==='tsets'?'sets':ui.metric==='dist'?DU():ui.metric==='pace'?'/'+DU():''):ui.metric==='reps'?'reps':conf().unit;
-  const get=C?w=>ui.metric==='treps'?w.reps||0:ui.metric==='tsets'?w.sets||0:ui.metric==='dist'?far(w.dist):ui.metric==='time'?w.time/60:paced(w)?w.time/60/far(w.dist):0:x=>ui.metric==='top'?x.top.w:x[ui.metric],s=(C?cardioOf():series(ui.ex)).filter(x=>get(x)>0),nf=C?t_?m=>clock(m*60):d2:n=>r1(n).toLocaleString();
+let ros=[];
+function charts(){for(const r of ros)r.disconnect();ros=[];for(const el of document.querySelectorAll('.chart'))chart(el,el.dataset.m)}
+function chart(el,m){
+  const B=m==='body',C=!B&&ui.ex.startsWith('cardio:'),t_=C&&['pace','time'].includes(m),u=C?(m==='treps'?'reps':m==='tsets'?'sets':m==='dist'?DU():m==='pace'?'/'+DU():''):m==='reps'?'reps':conf().unit;
+  const get=C?w=>m==='treps'?w.reps||0:m==='tsets'?w.sets||0:m==='dist'?far(w.dist):m==='time'?w.time/60:paced(w)?w.time/60/far(w.dist):0:x=>B?conv(x.kg,'kg',u):m==='top'?x.top.w:x[m],s=(B?weighIns():C?cardioOf():series(ui.ex)).filter(x=>get(x)>0),nf=C?t_?m=>clock(m*60):d2:n=>r1(n).toLocaleString();
   if(!s.length){el.innerHTML='<p class="dim">No sets fit this measure yet.</p>';return}
   const go=()=>{const W=el.clientWidth;if(!W)return;const H=260,L=52,R=16,T=26,B=30,v=s.map(get),t=s.map(x=>+day(x.date));
     let lo=Math.min(...v),hi=Math.max(...v),sp=hi-lo||hi*.2||1;const raw=sp/3,mg=10**Math.floor(Math.log10(raw)),st=[1,2,5,10].map(k=>k*mg).find(k=>k>=raw);lo=Math.max(0,Math.floor((lo-sp*.1)/st)*st);hi=Math.ceil((hi+sp*.1)/st)*st;
@@ -481,14 +493,14 @@ function chart(){
     const fd=x=>fmtD(x.date,{month:'short',day:'numeric'}),n=s.length-1;
     g+=n&&X(t[n])!==X(t[0])?`<text x="${X(t[0])}" y="${H-6}">${fd(s[0])}</text><text x="${X(t[n])}" y="${H-6}" text-anchor="end">${fd(s[n])}</text>`:`<text x="${X(t[0])}" y="${H-6}" text-anchor="middle">${fd(s[0])}</text>`;
     g+=`<path d="M${s.map((x,i)=>X(t[i])+' '+Y(v[i])).join('L')}" fill="none" stroke="var(--red)" stroke-width="2" stroke-linejoin="round"/>`+(s.length<40?s:[s[n]]).map(x=>`<circle cx="${X(+day(x.date))}" cy="${Y(get(x))}" r="4.500" fill="var(--red)" stroke="var(--bg)" stroke-width="2"/>`).join('');
-    g+=`<text x="${n?X(t[n])+4:X(t[0])}" y="${Y(v[n])-12}" text-anchor="${n?'end':'middle'}" style="fill:var(--ink);font-weight:600;paint-order:stroke;stroke:var(--bg);stroke-width:5px">${nf(v[n])} ${u}</text><line id="cross" y1="${T}" y2="${H-B}" stroke="var(--dim)" visibility="hidden"/>`;
-    el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" tabindex="0" role="img" aria-label="${esc(ui.ex.replace('cardio:',''))} from ${nf(v[0])} to ${nf(v[n])} ${u} over ${s.length} sessions. Use arrow keys to step through.">${g}</svg><div id="tip" hidden></div>`;
-    const svg=el.firstChild,tip=$('#tip'),cr=$('#cross');let at=n;
+    g+=`<text x="${n?X(t[n])+4:X(t[0])}" y="${Y(v[n])-12}" text-anchor="${n?'end':'middle'}" style="fill:var(--ink);font-weight:600;paint-order:stroke;stroke:var(--bg);stroke-width:5px">${nf(v[n])} ${u}</text><line class="cross" y1="${T}" y2="${H-B}" stroke="var(--dim)" visibility="hidden"/>`;
+    el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" tabindex="0" role="img" aria-label="${B?'Body weight':esc(ui.ex.replace('cardio:',''))} from ${nf(v[0])} to ${nf(v[n])} ${u} over ${s.length} ${B?'days':'sessions'}. Use arrow keys to step through.">${g}</svg><div class="tip" hidden></div>`;
+    const svg=el.firstChild,tip=$('.tip',el),cr=$('.cross',el);let at=n;
     const show=i=>{at=i;const x=X(t[i]);cr.setAttribute('x1',x);cr.setAttribute('x2',x);cr.setAttribute('visibility','visible');tip.hidden=false;tip.textContent=`${fd(s[i])}: ${nf(v[i])} ${u}`;tip.style.left=Math.max(0,Math.min(W-tip.offsetWidth,x-tip.offsetWidth/2))+'px';tip.style.top='0px'};
     const hide=()=>{tip.hidden=true;cr.setAttribute('visibility','hidden')};
     svg.onpointermove=svg.onpointerdown=e=>{const px=e.clientX-svg.getBoundingClientRect().left;show(t.reduce((b,a,i)=>Math.abs(X(a)-px)<Math.abs(X(t[b])-px)?i:b,0))};svg.onpointerleave=svg.onblur=hide;
     svg.onkeydown=e=>{const d={ArrowLeft:-1,ArrowRight:1}[e.key];if(d){e.preventDefault();show(Math.max(0,Math.min(n,at+d)))}}};
-  let w0=0;ro=new ResizeObserver(()=>{if(el.clientWidth!==w0){w0=el.clientWidth;go()}});ro.observe(el);w0=el.clientWidth;go()}
+  let w0=0;const ro=new ResizeObserver(()=>{if(el.clientWidth!==w0){w0=el.clientWidth;go()}});ro.observe(el);ros.push(ro);w0=el.clientWidth;go()}
 
 /* ---------- dialogs, toast, timer ---------- */
 const dlg=$('#dlg');
@@ -578,7 +590,7 @@ main.addEventListener('input',ev=>{const t=ev.target,f=t.dataset.f;
   else if(f==='date'){if(t.value&&t.value<=ymd()){live.date=t.value;save();stage()}}
   else{live[f]=t.value;save()}});
 main.addEventListener('change',ev=>{const t=ev.target,c=t.dataset.c;if(t.dataset.p){editDay(t,d=>{if(t.dataset.p==='times')d.t=+t.value;else d.n=t.value.trim()||'Workout'});return}if(t.id==='file'){const f=[...t.files];t.value='';if(f.length)restore(f);return}if(!c)return;
-  if(c==='bw'){const v=val(t.value),kg=v?conv(v,conf().unit,'kg'):0;if(v&&!okBody(kg)){toast('That does not look like a body weight.');draw();return}put('settings',{...conf(),bw:kg,bwAt:Date.now()});draw();return}
+  if(c==='bw'){const v=val(t.value),kg=v?conv(v,conf().unit,'kg'):0;if(v&&!okBody(kg)){toast('That does not look like a body weight.');draw();return}put('settings',{...conf(),bw:kg,bwAt:Date.now()});weigh(ymd(),kg,Date.now(),true);draw();return}
   if(c==='pex')ui.ex=t.value;else put('settings',{...conf(),[c]:c==='rest'?+t.value:t.value});draw()});
 main.addEventListener('toggle',e=>{const id=e.target.dataset?.id;if(!id)return;ui.open[id]=e.target.open;const el=$('.act',e.target);const w=doc(id),g=w?.watch?.data||w;if(el&&e.target.open&&!el.firstChild&&g)activity(g,el)},true);
 main.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('.set input')){e.preventDefault();e.target.dataset.f==='w'?e.target.nextElementSibling.focus():(e.target.blur(),e.target.nextElementSibling.click())}});
@@ -627,7 +639,7 @@ const clean=w=>{
   if(okW(w))return{name:w.name.slice(0,80),date:w.date,start:num(w.start),...(w.end?{end:num(w.end)}:{}),unit:w.unit,notes:String(w.notes||'').slice(0,2000),...(okBody(w.bw)?{bw:w.bw}:{}),...(w.active?{active:true}:{}),...(has(STYLE,w.style)?{style:w.style}:{}),...(w.src==='garmin'?{src:'garmin',time:num(w.time),hr:num(w.hr),cal:num(w.cal),...(w.more?{more:numbers(w.more)}:{})}:{}),ex:w.ex.slice(0,200).map(e=>({n:e.n.slice(0,60),k:e.k,...(/^\w+:\w+$/.test(e.g)?{g:e.g}:{}),sets:e.sets.slice(0,200).map(s=>({w:s.w??null,r:s.r??null,done:!!s.done,warm:!!s.warm}))}))}};
 const cleanAlias=a=>{const o=Object.entries(a&&typeof a==='object'?a:{}).filter(([g,x])=>/^\w+:\w+$/.test(g)&&typeof x?.n==='string'&&has(KIND,x.k)).slice(0,500).map(([g,x])=>[g,{n:x.n.slice(0,60),k:x.k}]);return o.length?Object.fromEntries(o):null};
 async function restore(files){
-  const add={},bad=[],gone=new Set;let missed=0,alias=null,bw=0;const weighed=[];let miles=false,kept=0,prog=null;
+  const add={},bad=[],gone=new Set;let missed=0,alias=null,bw=0;const weighed=[];let miles=false,kept=0,prog=null,scale=[];
   const take=(id,w)=>{const c=okId(id)&&clean(w);if(!c)return;add[id]=c;if(c.src==='garmin')return;
     const x=okId(w.watch?.id)&&clean(w.watch.data);if(x?.src==='garmin')c.watch={id:w.watch.id,data:x};else if(okId(w.apart))c.apart=w.apart};
   const fit=(b,name)=>{const g=Garmin.read(b,conf().unit,t=>ymd(new Date(t)));if(g.why){bad.push(`${name}: ${g.why}`);return}
@@ -639,7 +651,7 @@ async function restore(files){
       if(z.length===1)fit(z[0],f.name);
       else{const had=bad.length;let no=0;for(const x of z)try{fit(x,f.name)}catch{no++}no+=bad.length-had;bad.length=had;if(no)bad.push(`${f.name}: ${no} files inside with no workout`)}}
     else if(Garmin.isFit(b))fit(b,f.name);
-    else{const t=new TextDecoder().decode(b);let d;if(t.trim().startsWith('{')){d=JSON.parse(t);if(d.app!=='lift-log')throw 0;d=d.data;alias=cleanAlias(d?.settings?.alias);bw=d?.settings?.bw;prog=cleanProgram(d?.program)}else if(/^\uFEFF?"?Activity Type"?,/.test(t)){d=fromGarminList(t);miles=true}else d=fromCsv(t);for(const[id,w]of Object.entries(d||{}))take(id,w)}
+    else{const t=new TextDecoder().decode(b);let d;if(t.trim().startsWith('{')){d=JSON.parse(t);if(d.app!=='lift-log')throw 0;d=d.data;alias=cleanAlias(d?.settings?.alias);bw=d?.settings?.bw;prog=cleanProgram(d?.program);scale=cleanScale(d?.scale)}else if(/^\uFEFF?"?Activity Type"?,/.test(t)){d=fromGarminList(t);miles=true}else d=fromCsv(t);for(const[id,w]of Object.entries(d||{}))take(id,w)}
   }catch{bad.push(`${f.name}: not a file Lift log can read`)}}
   /* the list and a workout's own file can describe the same activity: the file, which has more in it, wins */
   for(const[id,w]of Object.entries(add)){if(w.src!=='garmin')continue;
@@ -656,12 +668,13 @@ async function restore(files){
     twice.length?`You already logged lifts by hand on ${[...new Set(twice)].join(', ')}. If it is the same workout, the two are joined, your own sets are kept and it counts once.`:'',
     miles?`Distances are read as ${DU()==='mi'?'miles':'kilometres'}, to match your weight unit.`:'',
     missed?`${missed} watch ${missed===1?'set':'sets'} had no reps recorded and will be left out.`:'',bad.length?`Skipped ${bad.join('. ')}.`:''].filter(Boolean).join(' ');
-  ask(`Bring in ${n} ${n===1?'workout':'workouts'}?`,why,[['Bring them in',()=>{for(const o of gone)delete base[o];for(const id in add){const o=base[id];if(o?.watch&&!add[id].watch&&!add[id].apart)add[id].watch=o.watch}Object.assign(base,add);if(prog)base.program=mergeProgram(prog);if(alias&&!conf().alias)base.settings={...conf(),alias};if(okBody(bw)&&!conf().bw)base.settings={...conf(),bw};commit();weighed.forEach(body);pair();ui.open=n===1?{[Object.keys(add)[0]]:true}:{};location.hash='history';draw();toast(`${n} ${n===1?'workout':'workouts'} added.`,()=>{base=before;commit();draw()})},'go'],['Cancel',null]])}
+  ask(`Bring in ${n} ${n===1?'workout':'workouts'}?`,why,[['Bring them in',()=>{for(const o of gone)delete base[o];for(const id in add){const o=base[id];if(o?.watch&&!add[id].watch&&!add[id].apart)add[id].watch=o.watch}Object.assign(base,add);if(prog)base.program=mergeProgram(prog);if(alias&&!conf().alias)base.settings={...conf(),alias};if(okBody(bw)&&!conf().bw)base.settings={...conf(),bw};commit();for(const x of scale)weigh(...x);weighed.forEach(body);pair();ui.open=n===1?{[Object.keys(add)[0]]:true}:{};location.hash='history';draw();toast(`${n} ${n===1?'workout':'workouts'} added.`,()=>{base=before;commit();draw()})},'go'],['Cancel',null]])}
 
 /* ---------- go ---------- */
 const was=ls.get('liftlog.view');
 if(was){edit=was.edit||null;rest=was.rest||null;Object.assign(ui,was.ui)}
 pair();
+if(!doc('scale')&&conf().bwAt&&conf().bw)weigh(ymd(new Date(conf().bwAt)),conf().bw,conf().bwAt,true); /* typed in before weights were kept */
 draw();
 navigator.storage?.persist?.().catch(()=>{});
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();canInstall=e;if(view()==='log'&&!live)refresh()});
