@@ -30,7 +30,7 @@ const PLAN=[['Push day','Bench press,Overhead press,Incline dumbbell press,Later
 const kindOf=n=>EX.find(e=>e.n===n)?.k||known().find(e=>e.n===n)?.k||'b';
 
 /* ---------- storage: everything lives on this device ---------- */
-const KEY='liftlog.data',APP=21; /* same number as VERSION in sw.js */
+const KEY='liftlog.data',APP=22; /* same number as VERSION in sw.js */
 let base=ls.get(KEY)||{},memo=null,broken=false;
 const doc=id=>base[id];
 const all=()=>memo||=Object.keys(base).filter(id=>Array.isArray(base[id]?.ex)).map(id=>({id,...base[id]}));
@@ -224,7 +224,7 @@ function home(){
 <div class="wrap body">${h.length||any?`<section class="figs${any?' four':''}" aria-label="This week"><div><span class="num">${n}</span><span>${n===1?'workout':'workouts'} this week</span></div><div><span class="num">${wk.reduce((a,w)=>a+nsets(w),0)+rw.reduce((a,w)=>a+(w.sets||0),0)}</span><span>working sets</span></div><div><span class="num">${nf(Math.round(wk.reduce((a,w)=>a+vol(w,u),0)))}</span><span>${u} lifted</span></div>${any?`<div><span class="num">${d2(rw.reduce((a,w)=>a+far(w.dist),0))}</span><span>${DU()==='mi'?'miles':'km'} covered</span></div>`:''}</section>`:''}
 <div class="cols">${program().days.some(d=>d.ex.length)?`<section><h2>Your plan</h2><p class="dim" style="margin-bottom:10px">Workouts from the Plan tab, with a suggested weight for each lift.</p><div class="list">${program().days.filter(d=>d.ex.length).map(d=>`<div class="pick"><div><strong>${esc(d.n)}</strong><span>${esc(d.ex.map(e=>e.n).join(', '))}</span></div><button data-a="pstart" data-id="${esc(d.id)}" aria-label="Start ${esc(d.n)}">Start</button></div>`).join('')}</div></section>`:''}${rep.length?`<section><h2>Repeat a workout</h2><p class="dim" style="margin-bottom:10px">Same exercises, with a suggested weight for each lift.</p><div class="list">${rep.map(w=>`<div class="pick"><div><strong>${esc(w.name)}</strong><span>${ago(w.date)}. ${esc(w.ex.map(e=>e.n).join(', '))}</span></div><button data-a="repeat" data-id="${esc(w.id)}" aria-label="Repeat ${esc(w.name)}">Start</button></div>`).join('')}</div></section>`:''}
 <section><h2>Start from a template</h2><p class="dim" style="margin-bottom:10px">Change anything once you’re in.</p><div class="list">${PLAN.map(([n,x],i)=>`<div class="pick"><div><strong>${n}</strong><span>${x.split(',').join(', ')}</span></div><button data-a="plan" data-i="${i}" aria-label="Start ${n}">Start</button></div>`).join('')}</div></section>
-<section><h2 style="margin-bottom:10px">Settings</h2><div class="row"><label class="fld" style="flex:1">Weight unit<select id="unit" data-c="unit"><option value="lb"${u==='lb'?' selected':''}>Pounds (lb)</option><option value="kg"${u==='kg'?' selected':''}>Kilograms (kg)</option></select></label><label class="fld" style="flex:1">Rest timer<select id="restlen" data-c="rest">${[0,60,90,120,180,240,300].map(s=>`<option value="${s}"${conf().rest===s?' selected':''}>${s?s/60+' min':'Off'}</option>`).join('')}</select></label></div><label class="fld" style="margin-top:12px">Body weight (${u})<input id="bw" data-c="bw" inputmode="decimal" autocomplete="off" value="${conf().bw?r1(conv(conf().bw,'kg',u)):''}" style="color:var(--ink)"></label><p class="dim" style="font-size:15px;margin-top:6px">For assisted pull-ups and dips. ${conf().bwG?.kg?'It follows the weight in your Garmin profile, which comes with each watch workout.':'It fills in by itself from your next watch workout, if Garmin has it.'}</p><p style="margin-top:12px"><button data-a="old">Log a past workout</button></p></section>
+<section><h2 style="margin-bottom:10px">Settings</h2><div class="row"><label class="fld" style="flex:1">Weight unit<select id="unit" data-c="unit"><option value="lb"${u==='lb'?' selected':''}>Pounds (lb)</option><option value="kg"${u==='kg'?' selected':''}>Kilograms (kg)</option></select></label><label class="fld" style="flex:1">Rest timer<select id="restlen" data-c="rest">${[0,60,90,120,180,240,300].map(s=>`<option value="${s}"${conf().rest===s?' selected':''}>${s?s/60+' min':'Off'}</option>`).join('')}</select></label></div><label class="fld" style="margin-top:12px">Body weight (${u})<input id="bw" data-c="bw" inputmode="decimal" autocomplete="off" value="${conf().bw?r1(conv(conf().bw,'kg',u)):''}" style="color:var(--ink)"></label><p class="dim" style="font-size:15px;margin-top:6px">For assisted pull-ups and dips. ${conf().bwS?'It follows your latest Garmin weigh-in.':conf().bwG?.kg?'It follows the weight in your Garmin profile, which comes with each watch workout.':'It fills in by itself from your next watch workout, if Garmin has it.'}</p><p style="margin-top:12px"><button data-a="old">Log a past workout</button></p></section>
 <section id="garmin">${garminBox()}</section>
 <section><h2>Backup</h2><p class="dim" style="margin-bottom:10px">Your log is stored only on this device. ${bk?`Last backup ${ago(ymd(new Date(bk))).replace(/^[TY]/,c=>c.toLowerCase())}${since?`, ${since} ${since===1?'workout':'workouts'} since`:''}.`:'Save a backup file now and then, and keep a copy off your phone.'}</p><div class="row"><button data-a="backup">Save backup</button><button data-a="restore">Restore backup</button><input type="file" id="file" multiple hidden aria-label="Garmin, backup or CSV files"></div>${canInstall?'<p style="margin-top:12px"><button data-a="install" class="go">Install on this device</button></p>':''}<p class="dim" style="font-size:15px;margin-top:16px">Version ${APP}</p></section></div></div>`}
 
@@ -236,16 +236,23 @@ function garminBox(){const g=GarminSync.load();
 <p style="margin-top:12px"><button data-a="restore">Import Garmin files</button></p><p class="dim" style="font-size:15px;margin-top:6px">Works without connecting: a workout’s original file, or the Activities.csv list, from Garmin Connect.</p>`}
 /* the watch puts the weight from the Garmin profile in every workout file. A newer one is used when it has changed, so a weight typed in here is not put back */
 const okBody=kg=>kg>=25&&kg<=300;
-/* every weight seen, as [date, kg, time, typed in by hand]: one a day from the watch and one by hand */
-function weigh(date,kg,at,own){const L=doc('scale')?.w||[],o=L.find(x=>x[0]===date&&!x[3]===!own);if(!okBody(kg)||(o&&(o[2]>at||(o[1]===kg&&o[2]===at))))return;
-  put('scale',{w:[...L.filter(x=>x!==o),[date,kg,at,own?1:0]].sort((a,b)=>a[2]-b[2])})}
-/* for the chart: a typed weight wins its day, and the watch counts again only once the Garmin profile has changed */
-function weighIns(){const out=new Map;let g=0,typed=false;
-  for(const[date,kg,,own]of doc('scale')?.w||[]){if(own){typed=true;out.set(date,{date,kg,own})}else{if(kg!==g)typed=false;g=kg;if(!typed&&!out.get(date)?.own)out.set(date,{date,kg})}}
+/* every weight seen, as [date, kg, time, kind]: 0 from a workout file, 1 typed in by hand, 2 from a Garmin scale. One a day of each */
+function weigh(date,kg,at,own=0){const L=doc('scale')?.w||[],o=L.find(x=>x[0]===date&&(x[3]||0)===own);if(!okBody(kg)||(o&&(o[2]>at||(o[1]===kg&&o[2]===at))))return;
+  put('scale',{w:[...L.filter(x=>x!==o),[date,kg,at,own]].sort((a,b)=>a[2]-b[2])})}
+/* the Garmin profile follows the scale, sometimes a little late, so a profile weight that was already weighed is not news */
+const onScale=(L=doc('scale')?.w||[])=>{const s=new Set;for(const x of L)if(x[3]===2)s.add(Math.round(x[1]*10));return kg=>{const n=Math.round(kg*10);return s.has(n)||s.has(n-1)||s.has(n+1)}};
+/* every weigh-in from the Garmin scale, as [date, grams, time]. The list replaces the one before, so one deleted in Garmin goes here too */
+function takeWeights(list){const S=cleanScale({w:list.map(x=>Array.isArray(x)?[x[0],x[1]/1e3,x[2],2]:0)});
+  put('scale',{w:[...(doc('scale')?.w||[]).filter(x=>x[3]!==2),...S].sort((a,b)=>a[2]-b[2])});
+  const l=S.reduce((a,x)=>!a||x[2]>a[2]?x:a,null),c=conf();
+  if(l&&l[2]>(c.bwS||0))put('settings',{...c,bwS:l[2],...(l[2]>(c.bwAt||0)?{bw:l[1]}:{})})}
+/* for the chart: a typed weight wins its day, then the scale, and a workout file counts again only once the Garmin profile has changed */
+function weighIns(){const out=new Map,L=doc('scale')?.w||[],old=onScale(L);let g=0,quiet=false;
+  for(const[date,kg,,own]of L){if(own){quiet=true;if(own===1||out.get(date)?.own!==1)out.set(date,{date,kg,own})}else{if(kg!==g)quiet=false;g=kg;if(!quiet&&!old(kg)&&!out.get(date)?.own)out.set(date,{date,kg})}}
   return[...out.values()].sort((a,b)=>a.date.localeCompare(b.date))}
-const cleanScale=p=>(Array.isArray(p?.w)?p.w:[]).filter(x=>Array.isArray(x)&&/^\d{4}-\d\d-\d\d$/.test(x[0])&&okBody(x[1])&&Number.isFinite(x[2])).slice(-5000).map(x=>[String(x[0]),x[1],x[2],x[3]?1:0]);
+const cleanScale=p=>(Array.isArray(p?.w)?p.w:[]).filter(x=>Array.isArray(x)&&/^\d{4}-\d\d-\d\d$/.test(x[0])&&okBody(x[1])&&Number.isFinite(x[2])).slice(-9000).map(x=>[String(x[0]),x[1],x[2],x[3]===2?2:x[3]?1:0]);
 function body(g){const c=conf(),at=g.data?.start;if(at)weigh(g.data.date,g.kg,at);if(!at||at<=(c.bwG?.at||0))return;
-  put('settings',{...c,bwG:{kg:okBody(g.kg)?g.kg:c.bwG?.kg||0,at},...(okBody(g.kg)&&g.kg!==c.bwG?.kg&&at>(c.bwAt||0)?{bw:g.kg}:{})})}
+  put('settings',{...c,bwG:{kg:okBody(g.kg)?g.kg:c.bwG?.kg||0,at},...(okBody(g.kg)&&g.kg!==c.bwG?.kg&&at>Math.max(c.bwAt||0,c.bwS||0)&&!onScale()(g.kg)?{bw:g.kg}:{})})}
 async function bodyFrom(b){for(const x of Garmin.isZip(b)?await Garmin.unzip(b):[b])try{body(Garmin.read(x,conf().unit,t=>ymd(new Date(t))))}catch{}}
 const paintG=()=>{const el=$('#garmin');if(el&&!el.contains(document.activeElement?.matches('input')?document.activeElement:null))el.innerHTML=garminBox()};
 async function takeSynced(b){
@@ -270,9 +277,9 @@ async function deepen(b){
 async function sync(asked){
   const g=GarminSync.load(),last=Math.max(g.at||0,g.tried||0);
   if(!g.token||GarminSync.running||(!asked&&(!navigator.onLine||Date.now()-last<9e5)))return;
-  going='Checking for new workouts…';paintG();const bw=conf().bw;let more=false;
-  try{const n=await GarminSync.run(takeSynced,(i,of,old)=>{going=old?`Adding details from your watch, ${i} of ${of}…`:`Fetching workout ${i} of ${of}…`;more||=old;paintG()},conf().bwG?null:bodyFrom,deepen);going='';
-    const j=pair();if(n||j||more||conf().bw!==bw)refresh();if(n||asked)toast(n?`${n} new ${n===1?'workout':'workouts'} from Garmin.${j?` ${j===1?'One was':j+' were'} joined to what you logged here.`:''}`:'No new workouts yet.')}
+  going='Checking for new workouts…';paintG();const bw=conf().bw,sc=doc('scale');let more=false;
+  try{const n=await GarminSync.run(takeSynced,(i,of,old)=>{going=old?`Adding details from your watch, ${i} of ${of}…`:`Fetching workout ${i} of ${of}…`;more||=old;paintG()},conf().bwG?null:bodyFrom,deepen,takeWeights);going='';
+    const j=pair();if(n||j||more||conf().bw!==bw||doc('scale')!==sc)refresh();if(n||asked)toast(n?`${n} new ${n===1?'workout':'workouts'} from Garmin.${j?` ${j===1?'One was':j+' were'} joined to what you logged here.`:''}`:'No new workouts yet.')}
   catch(e){going='';pair();refresh();if(asked&&e.code!=='stopped')toast('Garmin sync did not finish. See the Garmin section on the Log page.')}
   paintG()}
 addEventListener('online',()=>sync());document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
@@ -480,7 +487,7 @@ const SPAN={week:['Week',7,'in the last week'],month:['Month',30,'in the last mo
 /* the weights in the chosen time, counted back from today, and the last one before it so the line can run in from the left */
 function weighSpan(){const L=weighIns(),n=SPAN[ui.span]?.[1]??30,d=new Date;d.setDate(d.getDate()-n+1);const from=n?ymd(d):L[0]?.date||ymd();return{from,L,s:L.filter(x=>x.date>=from),before:L.filter(x=>x.date<from).at(-1)}}
 const bodyChart=()=>{if(!has(SPAN,ui.span))ui.span='month';const{s:S,L:s,before}=weighSpan(),u=conf().unit,kg=x=>nf(conv(x.kg,'kg',u)),last=s.at(-1),first=before||S[0],by=S.length&&first!==last?r1(r1(conv(last.kg,'kg',u))-r1(conv(first.kg,'kg',u))):null;
-  return`<section><h2>Body weight</h2>${s.length?`<div class="seg even" role="group" aria-label="Time shown" style="margin-top:10px">${Object.entries(SPAN).map(([v,[t]])=>`<button data-a="span" data-m="${v}" aria-pressed="${ui.span===v}">${t}</button>`).join('')}</div>${S.length?`<div class="chart" data-m="body" style="margin-top:10px"></div>`:''}<p style="margin-top:8px">${S.length?`<strong>${kg(last)} ${u}</strong>${by==null?'':by?`, ${by<0?'down':'up'} ${nf(Math.abs(by))} ${u} ${SPAN[ui.span][2]}`:`, no change ${SPAN[ui.span][2]}`}.`:`No weight recorded ${SPAN[ui.span][2]}. The last was ${kg(last)} ${u} on ${fmtD(last.date,{month:'short',day:'numeric',year:'numeric'})}.`}</p><p class="dim" style="font-size:15px;margin-top:6px">From your Garmin profile, saved with each watch workout, and what you type in Settings.</p>`:'<p class="dim">Fills in from your watch workouts, or when you type your weight in Settings on the Log page.</p>'}</section>`};
+  return`<section><h2>Body weight</h2>${s.length?`<div class="seg even" role="group" aria-label="Time shown" style="margin-top:10px">${Object.entries(SPAN).map(([v,[t]])=>`<button data-a="span" data-m="${v}" aria-pressed="${ui.span===v}">${t}</button>`).join('')}</div>${S.length?`<div class="chart" data-m="body" style="margin-top:10px"></div>`:''}<p style="margin-top:8px">${S.length?`<strong>${kg(last)} ${u}</strong>${by==null?'':by?`, ${by<0?'down':'up'} ${nf(Math.abs(by))} ${u} ${SPAN[ui.span][2]}`:`, no change ${SPAN[ui.span][2]}`}.`:`No weight recorded ${SPAN[ui.span][2]}. The last was ${kg(last)} ${u} on ${fmtD(last.date,{month:'short',day:'numeric',year:'numeric'})}.`}</p><p class="dim" style="font-size:15px;margin-top:6px">${doc('scale').w.some(x=>x[3]===2)?'From your Garmin weigh-ins, plus':'From your Garmin profile, saved with each watch workout, and'} what you type in Settings.</p>`:'<p class="dim">Fills in from your watch workouts, or when you type your weight in Settings on the Log page.</p>'}</section>`};
 const weeks=()=>{const mon=new Date;mon.setHours(0,0,0,0);mon.setDate(mon.getDate()-(mon.getDay()+6)%7);
   const W=Array.from({length:12},(_,i)=>{const a=new Date(mon);a.setDate(a.getDate()-7*(11-i));const b=new Date(a);b.setDate(b.getDate()+7);return{a,n:every().filter(w=>w.date>=ymd(a)&&w.date<ymd(b)).length}}),mx=Math.max(1,...W.map(w=>w.n));
   return`<section><h2 style="margin-bottom:10px">Workouts per week</h2><div class="wk" role="img" aria-label="Workouts in each of the last 12 weeks: ${W.map(w=>w.n).join(', ')}">${W.map((w,i)=>`<div title="Week of ${fmtD(ymd(w.a),{month:'short',day:'numeric'})}: ${w.n}"><i style="height:${w.n/mx*78}%">${w.n?`<b style="margin-top:-22px;font-style:normal">${w.n}</b>`:''}</i><span>${i%4===0?fmtD(ymd(w.a),{month:'short',day:'numeric'}):i===11?'Now':''}</span></div>`).join('')}</div></section>`};
@@ -599,7 +606,7 @@ main.addEventListener('input',ev=>{const t=ev.target,f=t.dataset.f;
   else if(f==='date'){if(t.value&&t.value<=ymd()){live.date=t.value;save();stage()}}
   else{live[f]=t.value;save()}});
 main.addEventListener('change',ev=>{const t=ev.target,c=t.dataset.c;if(t.dataset.p){editDay(t,d=>{if(t.dataset.p==='times')d.t=+t.value;else d.n=t.value.trim()||'Workout'});return}if(t.id==='file'){const f=[...t.files];t.value='';if(f.length)restore(f);return}if(!c)return;
-  if(c==='bw'){const v=val(t.value),kg=v?conv(v,conf().unit,'kg'):0;if(v&&!okBody(kg)){toast('That does not look like a body weight.');draw();return}put('settings',{...conf(),bw:kg,bwAt:Date.now()});weigh(ymd(),kg,Date.now(),true);draw();return}
+  if(c==='bw'){const v=val(t.value),kg=v?conv(v,conf().unit,'kg'):0;if(v&&!okBody(kg)){toast('That does not look like a body weight.');draw();return}put('settings',{...conf(),bw:kg,bwAt:Date.now()});weigh(ymd(),kg,Date.now(),1);draw();return}
   if(c==='pex')ui.ex=t.value;else put('settings',{...conf(),[c]:c==='rest'?+t.value:t.value});draw()});
 main.addEventListener('toggle',e=>{const id=e.target.dataset?.id;if(!id)return;ui.open[id]=e.target.open;const el=$('.act',e.target);const w=doc(id),g=w?.watch?.data||w;if(el&&e.target.open&&!el.firstChild&&g)activity(g,el)},true);
 main.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('.set input')){e.preventDefault();e.target.dataset.f==='w'?e.target.nextElementSibling.focus():(e.target.blur(),e.target.nextElementSibling.click())}});
@@ -683,7 +690,7 @@ async function restore(files){
 const was=ls.get('liftlog.view');
 if(was){edit=was.edit||null;rest=was.rest||null;Object.assign(ui,was.ui)}
 pair();
-if(!doc('scale')&&conf().bwAt&&conf().bw)weigh(ymd(new Date(conf().bwAt)),conf().bw,conf().bwAt,true); /* typed in before weights were kept */
+if(!doc('scale')&&conf().bwAt&&conf().bw)weigh(ymd(new Date(conf().bwAt)),conf().bw,conf().bwAt,1); /* typed in before weights were kept */
 draw();
 navigator.storage?.persist?.().catch(()=>{});
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();canInstall=e;if(view()==='log'&&!live)refresh()});
